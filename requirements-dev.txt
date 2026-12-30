@@ -1,4 +1,4 @@
 -r requirements.txt
 pytest>=8
-py2app>=0.28
+pyinstaller>=6.10,<7
 ruff>=0.6

@@ -168,5 +168,39 @@ def test_launch_at_login_round_trip(app, monkeypatch, tmp_path):
 
 
 def test_launch_command_in_app_bundle(monkeypatch):
-    monkeypatch.setenv("RESOURCEPATH", "/Applications/Razer Battery.app/Contents/Resources")
+    executable = "/Applications/Razer Battery.app/Contents/MacOS/Razer Battery"
+    monkeypatch.setattr(tray.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(tray.sys, "executable", executable)
     assert tray._launch_command() == ["/usr/bin/open", "/Applications/Razer Battery.app"]
+    assert tray._settings_command()[-4:] == ["-a", "/Applications/Razer Battery.app", "--args", "--settings"]
+
+
+def test_settings_window_opens_once(app, monkeypatch):
+    started, focused = [], []
+
+    class Process:
+        returncode = None
+
+        def __init__(self, command):
+            started.append(command)
+
+        def poll(self):
+            return self.returncode
+
+    monkeypatch.setattr(tray.subprocess, "Popen", Process)
+    monkeypatch.setattr(tray, "_bring_to_front", lambda: focused.append(True))
+    app._open_settings()
+    app._open_settings()
+    assert (len(started), focused) == (1, [True])
+    app._settings_process.returncode = 0  # window closed
+    app._open_settings()
+    assert len(started) == 2
+
+
+def test_settings_argument_starts_the_settings_window(monkeypatch):
+    import main
+    monkeypatch.setattr(tray.sys, "argv", ["app", "--settings", "--list"])
+    monkeypatch.setattr(main, "main", lambda argv: argv)
+    with pytest.raises(SystemExit) as result:
+        tray.main()
+    assert result.value.code == ["--list"]

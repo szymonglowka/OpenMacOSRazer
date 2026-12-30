@@ -53,11 +53,11 @@ macOS requirement for opening HID devices.
 
 **Next**
 
-1. As a user, I want a notarized app that includes the settings window, so that I do not need Python or a terminal.
+1. As a user, I want a notarized app, so that it opens without a security warning.
    *Done when the app opens with a double-click on a clean Mac.*
 2. As an owner of an untested device, I want to report what works, so that the device list becomes trustworthy.
    *Done when reports from the issue form turn into a "verified" mark.*
-3. As a user, I want lighting settings in the same app as the battery, so that I install one thing.
+3. ~~As a user, I want lighting settings in the same app as the battery, so that I install one thing.~~ Done in 1.2.0.
 
 **Later**
 

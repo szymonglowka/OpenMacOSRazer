@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.0
+
+- The downloadable app now includes the settings window: choose **Lighting and Device Settings…** in its menu.
+- The app is built with PyInstaller instead of py2app.
+
 ## 1.1.0
 
 ### Fixed

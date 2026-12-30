@@ -9,6 +9,7 @@ import sys
 from logging.handlers import RotatingFileHandler
 
 APP_NAME = "Open Razer"
+SHOW_SETTINGS = "com.forest.razer-battery-tray.show-settings"  # sent by the battery app
 LOG_PATH = os.path.expanduser("~/Library/Logs/open_razer_macos_control_app.log")
 
 
@@ -39,6 +40,26 @@ def list_devices() -> int:
     return 0
 
 
+def bring_to_front():
+    from AppKit import NSApplication
+    app = NSApplication.sharedApplication()
+    for window in app.windows():
+        if window.isMiniaturized():
+            window.deminiaturize_(None)
+        if window.isVisible():
+            window.orderFrontRegardless()
+    app.activateIgnoringOtherApps_(True)
+
+
+def show_in_dock():
+    """The battery app has no Dock icon; its settings window needs one to get focus."""
+    from AppKit import NSApplication, NSApplicationActivationPolicyRegular
+    from Foundation import NSDistributedNotificationCenter
+    NSApplication.sharedApplication().setActivationPolicy_(NSApplicationActivationPolicyRegular)
+    NSDistributedNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
+        SHOW_SETTINGS, None, None, lambda _: bring_to_front())
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Lighting and settings for Razer devices on macOS.")
     parser.add_argument("--debug", action="store_true", help="log every device message to the terminal")
@@ -59,7 +80,9 @@ def main(argv=None) -> int:
     app = QApplication(sys.argv[:1])
     app.setApplicationName(APP_NAME)
     window = MainWindow()
+    show_in_dock()
     window.show()
+    bring_to_front()
     return app.exec()
 
 

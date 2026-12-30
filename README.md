@@ -21,7 +21,7 @@ Battery level in the menu bar, plus lighting, DPI and polling rate in one small 
 
 ## Get started
 
-### Download the battery app
+### Download the app
 
 For Macs with Apple silicon (M1 or newer), no Python needed:
 
@@ -29,13 +29,18 @@ For Macs with Apple silicon (M1 or newer), no Python needed:
 2. Drag **Razer Battery.app** to `/Applications` and open it.
 3. The app is not notarized by Apple, so macOS blocks it the first time. Go to
    **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+4. Allow **Razer Battery** in **System Settings > Privacy & Security > Input Monitoring**, then quit the app and open it
+   again. macOS requires this for access to mice and keyboards.
 
-To start it with your Mac, choose **Settings > Launch at Login** in its menu.
+After an update, macOS asks for this permission again. If the app is already on the list but cannot open your device,
+remove it from the list with **−** and add it again.
+
+The app lives in the menu bar. Click its icon and choose **Lighting and Device Settings…** to change colors, DPI and
+polling rate. To start it with your Mac, choose **Settings > Launch at Login**.
 
 ### Run from source
 
-This gives you both the battery app and the settings window for lighting, DPI and polling rate.
-You need Python 3.10 or newer.
+Use this on Intel Macs, or to work on the code. You need Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/szymonglowka/OpenMacOSRazer.git
@@ -57,12 +62,9 @@ If macOS asks, allow **Input Monitoring** for your terminal in **System Settings
 You do not need to remove Razer's drivers.
 
 <details>
-<summary><b>Build the battery app yourself</b></summary>
+<summary><b>Build the app yourself</b></summary>
 
 <br>
-
-You need Python from
-[python.org](https://www.python.org/downloads/macos/) or [Homebrew](https://brew.sh):
 
 ```bash
 ./scripts/build-release.sh
@@ -113,7 +115,7 @@ A sleeping mouse keeps its last known level for an hour.
 
 ## Lighting and device settings
 
-`python3 main.py` opens a window that shows only what your device supports. Changes apply at once.
+Choose **Lighting and Device Settings…** in the menu bar app, or run `python3 main.py`. The window shows only what your device supports. Changes apply at once.
 
 - **Effects:** static, breathing (one color, two colors or random), spectrum, wave, reactive, or off
 - **Brightness** for each lighting zone
@@ -179,7 +181,7 @@ python3 scripts/sync_openrazer.py path/to/openrazer
 
 ## Roadmap
 
-- Notarized app that opens without a warning, with the settings window included
+- Notarized app that opens without a warning
 - Per-key lighting on keyboards
 - Key remapping and macros
 

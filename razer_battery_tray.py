@@ -18,6 +18,7 @@ from logging.handlers import RotatingFileHandler
 import rumps
 
 import razer_common as razer
+from main import SHOW_SETTINGS
 from settings import Settings
 
 TICK = 30                    # seconds between checks whether an update is due
@@ -116,19 +117,41 @@ def notify(title, subtitle, message):
 
 
 def _icon_dir():
-    for base in (os.environ.get("RESOURCEPATH"), os.path.join(HERE, "resources")):
-        path = os.path.join(base, "battery_icons") if base else ""
-        if os.path.isdir(path):
-            return path
-    return None
+    path = os.path.join(HERE, "resources", "battery_icons")
+    return path if os.path.isdir(path) else None
+
+
+def _is_bundled() -> bool:
+    return getattr(sys, "frozen", False)  # set by PyInstaller
+
+
+def _app_path() -> str:
+    return os.path.dirname(os.path.dirname(os.path.dirname(sys.executable)))  # x.app/Contents/MacOS/x
 
 
 def _launch_command() -> list:
     """What to run at login: the app bundle, or this script when run from source."""
-    resources = os.environ.get("RESOURCEPATH")  # set by py2app
-    if resources:
-        return ["/usr/bin/open", os.path.dirname(os.path.dirname(resources))]
+    if _is_bundled():
+        return ["/usr/bin/open", _app_path()]
     return [sys.executable, os.path.abspath(__file__)]
+
+
+def _settings_command() -> list:
+    """What to run for the settings window. It is a separate process, because
+    Qt and rumps both want to own the application's main loop."""
+    if _is_bundled():
+        # Started directly, the window would open behind the active app.
+        # -n: second instance; -W: `open` runs as long as the window does
+        return ["/usr/bin/open", "-n", "-W", "-a", _app_path(), "--args", "--settings"]
+    return [sys.executable, os.path.join(HERE, "main.py")]
+
+
+def _bring_to_front():
+    """Ask the open settings window to show itself; macOS often ignores
+    requests to activate another app."""
+    from Foundation import NSDistributedNotificationCenter
+    NSDistributedNotificationCenter.defaultCenter().postNotificationName_object_userInfo_deliverImmediately_(
+        SHOW_SETTINGS, None, None, True)
 
 
 def set_launch_at_login(enabled: bool):
@@ -176,6 +199,7 @@ class RazerBatteryApp(rumps.App):
         self._permission_hint_shown = False
         self._busy = threading.Lock()
         self._icons = _icon_dir()
+        self._settings_process = None
         self._build_menu()
         self._render()
         self._wake_observer = _observe_wake(self._on_wake)
@@ -192,8 +216,7 @@ class RazerBatteryApp(rumps.App):
         if any(r.open_failed for r in self.readings):
             items.append(rumps.MenuItem("Allow Input Monitoring…", callback=self._open_permissions))
         items += [None, rumps.MenuItem("Refresh Now", callback=self.update)]
-        if os.path.exists(os.path.join(HERE, "main.py")):
-            items.append(rumps.MenuItem("Lighting and Device Settings…", callback=self._open_settings))
+        items.append(rumps.MenuItem("Lighting and Device Settings…", callback=self._open_settings))
         items += [None, self._settings_menu(),
                   rumps.MenuItem("Show Log in Finder", callback=self._open_log), None,
                   rumps.MenuItem("Quit", callback=rumps.quit_application)]
@@ -258,7 +281,10 @@ class RazerBatteryApp(rumps.App):
         subprocess.run(["open", "-R", LOG_PATH], check=False, timeout=5)
 
     def _open_settings(self, _=None):
-        subprocess.Popen([sys.executable, os.path.join(HERE, "main.py")])
+        if self._settings_process and self._settings_process.poll() is None:
+            _bring_to_front()
+            return
+        self._settings_process = subprocess.Popen(_settings_command())
 
     # --- Updating ---
     def update(self, _=None):
@@ -351,6 +377,9 @@ class RazerBatteryApp(rumps.App):
 
 
 def main():
+    if "--settings" in sys.argv[1:]:
+        from main import main as settings_window
+        sys.exit(settings_window([a for a in sys.argv[1:] if a != "--settings"]))
     setup_logging()
     logger.info("Razer Battery started")
     RazerBatteryApp().run()
