@@ -8,7 +8,7 @@
 # Open Razer macOS
 
 **Your Razer gear on a Mac, without Razer Synapse.**<br>
-Battery level in the menu bar, plus buttons, macros, lighting, DPI and profiles in one window.
+Battery level in the menu bar, plus buttons, macros, lighting, DPI and a profile for each game.
 
 [![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 [![CI](https://github.com/szymonglowka/OpenMacOSRazer/actions/workflows/ci.yml/badge.svg)](https://github.com/szymonglowka/OpenMacOSRazer/actions/workflows/ci.yml)
@@ -123,6 +123,9 @@ will last. The settings window shows a chart of the last two weeks. The history 
 | Menu bar display | Icon + percentage | Icon + percentage, percentage only, icon only |
 | Turn lights off when idle | 10 minutes | Never, 1, 5, 10 or 30 minutes |
 | Turn lights off during sleep | Off | On, off |
+| Mouse battery on the keyboard | Off | Off, blink red when low, always on the F keys |
+| Show DPI on the screen | On | On, off |
+| Look for new versions every day | Off | On, off |
 | Launch at login | Off | On, off |
 
 ## Device settings
@@ -140,6 +143,16 @@ Click a button in the picture, choose what it does, and click **Save**:
 
 The functions are stored in the device, as Razer Synapse does it. They work without this app and on other computers.
 **Default** gives one button its factory function back, **Reset all buttons…** does it for all of them.
+
+**Two functions for every button.** Above the picture, choose **With Hypershift held** (mouse) or **With Fn held**
+(keyboard) and give the buttons a second function. On the mouse, one button must have the mouse action *Hypershift while
+held*; the thumb trigger has it from the factory.
+
+**Actions on your Mac.** Choose **On this Mac** to let a button open an app, run a shortcut from the Shortcuts app, or
+paste a text. These work only while the menu bar app is running. A mouse only copies the text, press ⌘V to paste it.
+
+**Macro library.** In the macro editor, click **Library** to save a macro under a name, use it on another key, or keep your
+macros in a file. Drag steps to move them, double-click a pause to change it.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/keyboard-macro-dark.png">
@@ -166,8 +179,24 @@ The left mouse button and the Fn key cannot be changed, so the device always sta
 ### Performance and profiles
 
 - **DPI**, the steps that the DPI button switches between, and **polling rate**
-- **Profiles:** save the lighting, DPI and polling rate of all connected devices under a name, then switch from the window
-  or the menu bar. Button functions are not part of a profile, because writing them often would wear out the device memory
+- **Profiles:** save the lighting, DPI, polling rate and buttons of all connected devices under a name, then switch from
+  the window or the menu bar
+- **Profiles for apps:** choose **Profiles > Use profiles in apps…** and pick an app and a profile. While that app is in
+  front, your devices use its profile. In every other app they go back to your normal settings
+
+In an app profile, button functions are only borrowed and never written to the memory of the device, so switching does
+not wear it out. For the same reason a macro works there only if the same macro is already stored in that key.
+
+### Battery on the keyboard
+
+On keyboards with per-key colors, F1 to F12 can show the battery of your mouse, or the whole keyboard blinks red when the
+battery is low. Showing it all the time needs a static color or your own key colors, because the keyboard plays the other
+effects itself.
+
+### Backup
+
+In the **Device** tab, **Save backup…** puts your settings, profiles, colors, macros and the buttons of the connected
+devices in one file. **Restore…** brings them back, also on another Mac.
 
 Per-key colors and macOS key remapping are lost when a keyboard is unplugged or the Mac restarts. The menu bar app applies
 them again within about 30 seconds and also turns the lights off, so keep it running.
@@ -223,8 +252,11 @@ flowchart LR
 
 The apps talk to the device over USB with 90-byte HID feature reports. Every answer must carry a success status and a
 correct checksum, or it is ignored. Devices are opened in shared mode, so other software can use them at the same time.
-The apps do not use the network and never read what you type in other apps. The macro recorder only sees keys pressed in its own
-window while it is recording.
+The apps never read what you type in other apps: the macro recorder only sees keys pressed in its own window while it is
+recording, and buttons with Mac actions send key combinations that the app has registered with macOS.
+
+The apps use the network only if you check for a new version or switch on **Look for new versions every day**. They then
+ask GitHub for the number of the latest release and send nothing about you or your devices.
 
 Device definitions are generated from OpenRazer, so new devices can be added by running one script:
 

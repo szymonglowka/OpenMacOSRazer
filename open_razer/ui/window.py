@@ -800,12 +800,7 @@ class MainWindow(QMainWindow):
         devices = self._devices()
 
         def work():
-            text = backup.create(devices)
-            try:
-                with open(path, "w") as f:
-                    f.write(text)
-            except OSError as e:
-                raise razer.RazerError(f"Cannot save the file: {e.strerror}") from e
+            backup.write_file(path, backup.create(devices))
 
         self._set_status("Reading the devices…")
         self.worker.submit(work, lambda _, error: self._set_status(error or "Backup saved", bool(error)))
@@ -816,13 +811,7 @@ class MainWindow(QMainWindow):
         if not path:
             return
         try:
-            if os.path.getsize(path) > backup.MAX_BYTES:
-                raise razer.RazerError("This file is not a backup of this app.")
-            with open(path) as f:
-                data = backup.parse(f.read())
-        except (OSError, ValueError) as e:
-            self._set_status(f"Cannot read the file: {e}", True)
-            return
+            data = backup.parse(backup.read_file(path))
         except razer.RazerError as e:
             self._set_status(str(e), True)
             return

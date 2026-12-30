@@ -2,13 +2,15 @@
 
 import time
 
+import os
+
 from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
     QAbstractItemView, QFileDialog, QHBoxLayout, QInputDialog, QListWidget, QListWidgetItem, QMenu, QMessageBox,
     QPlainTextEdit, QPushButton, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from open_razer import actions, onboard, state
+from open_razer import actions, backup, onboard, state
 from open_razer.hardware import RazerError
 from open_razer.mac_keys import MAC_KEYS
 from open_razer.ui.widgets import Choice, Rows, Switch, label
@@ -317,6 +319,35 @@ class MacroEditor(QWidget):
             delete = self.library_menu.addMenu("Delete")
             for name, _ in saved:
                 delete.addAction(name.replace("&", "&&"), lambda n=name: state.delete_macro(n))
+        self.library_menu.addSeparator()
+        self.library_menu.addAction("Add from a file…", self._import)
+        if saved:
+            self.library_menu.addAction("Save all to a file…", self._export)
+
+    def _export(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Save macros", os.path.expanduser("~/Documents/Macros.json"),
+                                              "Macros (*.json)")
+        if path:
+            self._try(lambda: backup.write_file(path, backup.macros_to_text(state.macros())))
+
+    def _import(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Add macros", os.path.expanduser("~/Documents"), "Macros (*.json)")
+        if path:
+            self._try(lambda: self._add(backup.macros_from_text(backup.read_file(path))))
+
+    def _add(self, macros):
+        """Add to the library without replacing anything."""
+        for name, steps in macros.items():
+            known, free, number = state.macros(), name, 2
+            while free in known and known[free] != onboard.finish_steps(steps):
+                free, number = f"{name} {number}", number + 1
+            state.save_macro(free, steps)
+
+    def _try(self, work):
+        try:
+            work()
+        except RazerError as e:
+            QMessageBox.warning(self, "Macros", str(e))
 
     def _save_to_library(self):
         name, ok = QInputDialog.getText(self, "Save macro", "Name. An existing macro with this name is replaced.")

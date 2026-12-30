@@ -572,3 +572,21 @@ def test_window_shows_normal_settings_after_a_game(window, mouse):
     QTest.qWait(600)
     settle(win)
     assert win.dpi_spin.value() == 3200
+
+
+def test_macros_to_and_from_a_file(window, keyboard, tmp_path, monkeypatch):
+    editor, path, a = window().assign.macro, str(tmp_path / "m.json"), onboard.USAGES["A"]
+    monkeypatch.setattr(assign.QFileDialog, "getSaveFileName", lambda *args: (path, ""))
+    monkeypatch.setattr(assign.QFileDialog, "getOpenFileName", lambda *args: (path, ""))
+    warnings = []
+    monkeypatch.setattr(assign.QMessageBox, "warning", lambda *args: warnings.append(args[-1]))
+    razer_state.save_macro("Hi", [("down", a)])
+    editor._export()
+    razer_state.save_macro("Hi", [("down", a), ("wait", 9)])
+    editor._import()
+    editor._import()  # nothing twice
+    assert sorted(razer_state.macros()) == ["Hi", "Hi 2"] and not warnings
+    with open(path, "w") as f:
+        f.write('{"format": "open-razer-macros", "macros": {"x": [["run", 1]]}}')
+    editor._import()
+    assert warnings == ["This file has no macros of this app."]

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.5.0
+
+### Added
+- Profiles for apps: while a game or another app is in front, your devices use its profile, then go back to normal.
+- Profiles now include button functions and macros.
+- A second function for every button: with Hypershift held on the mouse, with Fn held on the keyboard.
+- Buttons that open an app, run a shortcut or paste a text on this Mac.
+- Mouse battery on the keyboard: always on the F keys, or as red blinking when it is low.
+- The new DPI appears on the screen when you press the DPI button.
+- Macro library: save macros by name, use them on any key, keep them in a file. Steps can be moved and pauses changed.
+- Backup of all settings, profiles, colors, macros and buttons in one file.
+- Optional check for new versions. It is off by default, and otherwise the app does not use the network.
+
+### Changed
+- Reading all keys of a keyboard takes 1.5 seconds instead of 13.
+
+### Fixed
+- The menu bar app and the settings window could read each other's answers when they used a device at the same time.
+
 ## 1.4.0
 
 ### Added
