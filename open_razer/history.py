@@ -4,7 +4,7 @@ import csv
 import os
 import time
 
-import settings
+from open_razer import settings
 
 KEEP = 90 * 86400          # seconds of history to keep
 SAME_LEVEL_EVERY = 3600    # seconds between entries while the level does not change

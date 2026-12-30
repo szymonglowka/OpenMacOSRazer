@@ -11,10 +11,11 @@ import pytest
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-import razer_common  # noqa: E402
-import razer_remap  # noqa: E402
-import settings  # noqa: E402
-from razer_protocol import calculate_crc  # noqa: E402
+from open_razer import hardware as razer_common  # noqa: E402
+from open_razer import remap as razer_remap  # noqa: E402
+from open_razer import settings  # noqa: E402
+from open_razer.onboard_layouts import ONBOARD  # noqa: E402
+from open_razer.protocol import calculate_crc  # noqa: E402
 
 BASILISK, BLACKWIDOW = 0x00B9, 0x028D
 CONTROL_DESCRIPTOR = [0x06, 0x00, 0xFF, 0x75, 0x08, 0x95, 0x5A, 0xB1, 0x01]  # 90-byte feature report
@@ -33,6 +34,7 @@ class FakeHid:
         self.sent, self.opened = [], []
         self.open_errors, self.corrupt_crc, self.open_handles = [], False, 0
         self.descriptors = {}
+        self.buttons, self.macros, self.broken_macros = {}, {}, False
 
     def add(self, pid, interfaces=(0, 1, 2), serial="S1"):
         for number in interfaces:
@@ -69,15 +71,49 @@ class FakeHandle:
         report = data[1:]
         self.bus.sent.append((self.path, report))
         self.request = report
-        if report[7] < 0x80:
+        if report[6] == 0x02 and report[7] in (0x0C, 0x0D):
+            self.bus.buttons[self.path, report[9]] = bytes(report[11:18])
+        elif report[6] == 0x06:
+            self._macro_command(report)
+        elif report[7] < 0x80:
             self.bus.answers[(report[6], report[7] | 0x80)] = list(report[8:88])
         return len(data)
+
+    def _macro_command(self, report):
+        macros, macro_id = self.bus.macros, bytes(report[8:10])
+        if report[7] == 0x08:
+            macros[macro_id] = bytearray(int.from_bytes(report[10:14], "big"))
+        elif report[7] == 0x09:
+            start = int.from_bytes(report[10:14], "big")
+            macros[macro_id][start:start + report[14]] = report[15:15 + report[14]]
+        elif report[7] == 0x03:
+            macros.pop(macro_id, None)
+
+    def _onboard_answer(self):
+        """Buttons and macros, as the real devices answer."""
+        request = self.request
+        if request[6] == 0x02 and request[7] in (0x8C, 0x8D):
+            pid, button = int(self.path[:4], 16), request[9]
+            known = ONBOARD.get(pid, {}).get("factory", {})
+            if button in known and request[7] == 0x80 | ONBOARD[pid]["command"]:
+                return [*request[8:11], *self.bus.buttons.get((self.path, button), bytes.fromhex(known[button]))]
+        if request[6] == 0x06 and request[7] in (0x88, 0x89):
+            macro = self.bus.macros.get(bytes(request[8:10]), b"")
+            if request[7] == 0x88:
+                return [*request[8:10], *len(macro).to_bytes(4, "big")]
+            stored = (len(macro) - 4) // 8 * 8 + 4  # the end is dropped otherwise
+            start = int.from_bytes(request[10:14], "big")
+            part = macro[start:min(stored, start + request[14])]
+            if self.bus.broken_macros:
+                part = part[:-1]
+            return [*request[8:14], len(part), *part]
+        return None
 
     def get_feature_report(self, report_id, length):
         response = bytearray(self.request)
         response[0] = self.bus.statuses.pop(0) if self.bus.statuses else 0x02
         if self.request[7] >= 0x80:
-            args = self.bus.answers.get((self.request[6], self.request[7]))
+            args = self._onboard_answer() or self.bus.answers.get((self.request[6], self.request[7]))
             if args is None:
                 response[0] = 0x05
             else:

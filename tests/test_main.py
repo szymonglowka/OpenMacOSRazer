@@ -3,7 +3,7 @@ import logging
 
 import pytest
 
-import main
+from open_razer import cli as main
 
 
 @pytest.fixture(autouse=True)

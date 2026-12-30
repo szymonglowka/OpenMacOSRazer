@@ -10,8 +10,8 @@ from pathlib import Path
 
 import pytest
 
-import razer_protocol as p
-from razer_devices import DEVICES
+from open_razer import protocol as p
+from open_razer.devices import DEVICES
 
 VECTORS = json.loads((Path(__file__).parent / "data" / "openrazer_vectors.json").read_text())
 TID, LED, C1, C2 = 0x1F, 5, (1, 2, 3), (4, 5, 6)

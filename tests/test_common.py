@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-import razer_common as razer
+from open_razer import hardware as razer
 from .conftest import BASILISK, CONTROL_DESCRIPTOR
 
 
@@ -204,9 +204,9 @@ def test_process_exits_cleanly(busy):
 
     Uses the real hidapi, but only lists devices; nothing is sent to them.
     """
-    code = "import threading, razer_common as r\nr.scan_razer_devices()\n"
+    code = "import threading, open_razer.hardware as r\nr.scan_razer_devices()\n"
     if busy:
         code += "threading.Thread(target=lambda: [r.scan_razer_devices() for _ in range(10**6)], daemon=True).start()"
-    result = subprocess.run([sys.executable, "-c", code], cwd=Path(razer.__file__).parent,
+    result = subprocess.run([sys.executable, "-c", code], cwd=Path(razer.__file__).parent.parent,
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr

@@ -6,10 +6,10 @@ import time
 import pytest
 
 pytest.importorskip("rumps")
-import razer_battery_tray as tray  # noqa: E402
-import razer_common as razer  # noqa: E402
-import razer_state  # noqa: E402
-from razer_battery_tray import Reading  # noqa: E402
+from open_razer import tray  # noqa: E402
+from open_razer import hardware as razer  # noqa: E402
+from open_razer import state as razer_state  # noqa: E402
+from open_razer.tray import Reading  # noqa: E402
 
 NAME = "Razer Basilisk V3 X HyperSpeed"
 
@@ -169,6 +169,36 @@ def test_lights_go_off_for_sleep_and_back_on(app, bus, mouse):
     assert razer.get_brightness(mouse, "scroll") == 33
 
 
+def test_lights_go_off_when_idle(app, bus, mouse, monkeypatch):
+    monkeypatch.setattr(tray.threading, "Thread", lambda target, daemon: type("T", (), {"start": lambda _: target()})())
+    idle = [599]
+    app._read_idle = lambda: idle[0]
+    app.check_idle(None)
+    assert razer.get_brightness(mouse, "scroll") == 33
+    idle[0] = 600
+    app.check_idle(None)
+    assert razer.get_brightness(mouse, "scroll") == 0
+    sent = len(bus.sent)
+    app._restore([mouse])  # newly seen: checked once, then left alone
+    seen = len(bus.sent)
+    app._restore([mouse])
+    assert len(bus.sent) == seen > sent
+    idle[0] = 0
+    app.check_idle(None)
+    assert razer.get_brightness(mouse, "scroll") == 33
+
+
+def test_idle_can_be_switched_off(app, mouse):
+    app.settings.set("lights_off_idle", 0)
+    app._read_idle = lambda: 99999
+    app.check_idle(None)
+    assert not app._idle
+
+
+def test_idle_time_comes_from_macos():
+    assert 0 <= tray._idle_reader()() < 10 ** 8
+
+
 def test_reconnected_device_gets_its_settings_back_once(app, monkeypatch, keyboard):
     restored = []
     monkeypatch.setattr(razer_state, "restore_volatile", lambda d: restored.append(d["name"]))
@@ -236,7 +266,7 @@ def test_settings_window_opens_once(app, monkeypatch):
 
 
 def test_settings_argument_starts_the_settings_window(monkeypatch):
-    import main
+    from open_razer import cli as main
     monkeypatch.setattr(tray.sys, "argv", ["app", "--settings", "--list"])
     monkeypatch.setattr(main, "main", lambda argv: argv)
     with pytest.raises(SystemExit) as result:

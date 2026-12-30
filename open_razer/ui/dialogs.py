@@ -1,13 +1,13 @@
-"""Key colors, key mapping and battery history: the larger parts of the settings window."""
-
-import time
+"""Dialogs for key colors, and for remapping keyboards that cannot store functions."""
 
 from PyQt6.QtCore import QRectF, Qt, pyqtSignal
-from PyQt6.QtGui import QColor, QPainter, QPainterPath, QPen
-from PyQt6.QtWidgets import (QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView,
+from PyQt6.QtGui import QColor, QPainter, QPen
+from PyQt6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView,
                              QLabel, QPushButton, QTableWidget, QVBoxLayout, QWidget)
 
-import razer_remap
+from open_razer import remap as razer_remap
+from open_razer.ui import theme
+from open_razer.ui.widgets import Choice, label
 
 # Key positions of a full-size keyboard in OpenRazer's matrix, column by column ("" = no known key).
 KEY_LABELS = [
@@ -50,15 +50,14 @@ class KeyGrid(QWidget):
     def paintEvent(self, _):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        font = painter.font()
+        colors, font = theme.current(self), painter.font()
         font.setPointSize(9)
         painter.setFont(font)
         for row in range(self.rows):
             for col in range(self.cols):
                 rgb = self.colors.get((row, col), (0, 0, 0))
                 rect, focused = self._cell_rect(row, col), self.hasFocus() and (row, col) == self.cursor_cell
-                border = self.palette().highlight() if focused else self.palette().mid()
-                painter.setPen(QPen(border, 2 if focused else 1))
+                painter.setPen(QPen(QColor(colors.mark if focused else colors.line), 2 if focused else 1))
                 painter.setBrush(QColor(*rgb))
                 painter.drawRoundedRect(rect, 4, 4)
                 light = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2] > 128
@@ -152,8 +151,7 @@ class RemapDialog(QDialog):
             button.setAutoDefault(False)
             tools.addWidget(button)
         tools.addStretch()
-        self.error = QLabel()
-        self.error.setStyleSheet("color: #d93025;")
+        self.error = label("", "error")
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
         buttons.accepted.connect(self._save)
         buttons.rejected.connect(self.reject)
@@ -168,7 +166,7 @@ class RemapDialog(QDialog):
         row = self.table.rowCount()
         self.table.insertRow(row)
         for column, (names, current) in enumerate(((razer_remap.KEYS, source), (razer_remap.TARGETS, target))):
-            combo = QComboBox()
+            combo = Choice(self.table.horizontalHeaderItem(column).text())
             combo.addItems(names)
             combo.setCurrentText(current)
             self.table.setCellWidget(row, column, combo)
@@ -190,49 +188,3 @@ class RemapDialog(QDialog):
             self.error.setText("The same key is on the list twice.")
             return
         self.accept()
-
-
-class BatteryChart(QWidget):
-    """Battery level over the last two weeks."""
-
-    SPAN = 14 * 86400
-
-    def __init__(self):
-        super().__init__()
-        self.setMinimumHeight(90)
-        self.points = []
-
-    def set_points(self, points):
-        since = time.time() - self.SPAN
-        self.points = [p for p in points if p[0] >= since]
-        self.setVisible(len(self.points) > 1)
-        if len(self.points) > 1:
-            self.setAccessibleName(f"Battery history, from {self.points[0][1]}% to {self.points[-1][1]}%")
-        self.update()
-
-    def paintEvent(self, _):
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        font = painter.font()
-        font.setPointSize(10)
-        painter.setFont(font)
-        area = QRectF(38, 6, self.width() - 44, self.height() - 26)
-        start, end = self.points[0][0], self.points[-1][0]
-        for level in (0, 50, 100):
-            y = area.bottom() - area.height() * level / 100
-            painter.setPen(QPen(self.palette().mid(), 1))
-            painter.drawLine(int(area.left()), int(y), int(area.right()), int(y))
-            painter.setPen(self.palette().text().color())
-            painter.drawText(QRectF(0, y - 8, 33, 16), Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
-                             f"{level}%")
-        path = QPainterPath()
-        for i, (when, level, _) in enumerate(self.points):
-            x = area.left() + area.width() * (when - start) / max(1, end - start)
-            y = area.bottom() - area.height() * level / 100
-            path.lineTo(x, y) if i else path.moveTo(x, y)
-        painter.setPen(QPen(QColor("#2e9e1c"), 2))
-        painter.drawPath(path)
-        painter.setPen(self.palette().text().color())
-        labels = QRectF(area.left(), area.bottom() + 3, area.width(), 16)
-        painter.drawText(labels, Qt.AlignmentFlag.AlignLeft, time.strftime("%b %d, %H:%M", time.localtime(start)))
-        painter.drawText(labels, Qt.AlignmentFlag.AlignRight, time.strftime("%b %d, %H:%M", time.localtime(end)))

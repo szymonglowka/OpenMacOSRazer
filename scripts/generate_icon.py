@@ -1,152 +1,93 @@
 #!/usr/bin/env python3
-"""Generate AppIcon.icns for Razer Battery menu bar app.
+"""Draw the logo files in resources/logo and the app icon from one set of shapes.
 
-Uses AppKit (pyobjc) to draw a Razer-green battery icon at all required
-sizes, then calls iconutil to produce the final .icns file.
-
-Design: dark rounded-rect background, green circle outline, vertical
-battery inside with green charge segments.
-
-Usage: python scripts/generate_icon.py
+Usage: python scripts/generate_icon.py   (needs PyQt6, and iconutil from macOS)
 """
 
-import os
 import subprocess
-import sys
+import tempfile
+from pathlib import Path
 
-from AppKit import (
-    NSBitmapImageRep, NSGraphicsContext, NSColor,
-    NSBezierPath, NSMakeRect, NSPNGFileType, NSCalibratedRGBColorSpace,
-)
+from PyQt6.QtCore import QByteArray, QRectF, Qt
+from PyQt6.QtGui import QColor, QGuiApplication, QImage, QPainter, QPen
+from PyQt6.QtSvg import QSvgRenderer
 
+RESOURCES = Path(__file__).resolve().parent.parent / "resources"
+WIDTH, HEIGHT = 44, 62.3  # size of the mark
 
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
-PROJECT_ROOT = os.path.dirname(SCRIPT_DIR)
-ICONSET_DIR = os.path.join(PROJECT_ROOT, "resources", "AppIcon.iconset")
-ICNS_PATH = os.path.join(PROJECT_ROOT, "resources", "AppIcon.icns")
-
-# macOS .iconset required sizes
-ICON_SIZES = [
-    ("icon_16x16.png", 16),
-    ("icon_16x16@2x.png", 32),
-    ("icon_32x32.png", 32),
-    ("icon_32x32@2x.png", 64),
-    ("icon_128x128.png", 128),
-    ("icon_128x128@2x.png", 256),
-    ("icon_256x256.png", 256),
-    ("icon_256x256@2x.png", 512),
-    ("icon_512x512.png", 512),
-    ("icon_512x512@2x.png", 1024),
+# Left halves in a 44 x 62.3 box, with the color of the left and of the mirrored right half (None: the wheel)
+SHAPES = [
+    ("#B8FF3D", "#8FD11F", [(21, 0), (11, 3), (3, 10.5), (0.4, 18.5), (17.4, 28.3), (17.4, 8.6), (21, 5.8)]),
+    ("#B8FF3D", "#8FD11F", [(0, 21.8), (0, 31), (22, 43.7), (22, 34.5)]),
+    (None, None, [(22, 9.2), (19.6, 11), (19.6, 21.8), (22, 23.2)]),
+    ("#A3A39F", "#6E6E6B", [(0, 34.3), (22, 47), (22, 53), (0, 40.3)]),
+    ("#6A6A67", "#454543", [(0, 43.6), (22, 56.3), (22, 62.3), (0, 49.6)]),
 ]
+LETTERS = {  # strokes on a 10 x 14 grid
+    "O": "M0 2.5L2.5 0H7.5L10 2.5V11.5L7.5 14H2.5L0 11.5Z", "P": "M0 15.7V0H7.5L10 2.5V6L7.5 8.5H0",
+    "E": "M11.7 0H0V14H11.7M0 7H9", "N": "M0 15.7V0H7.5L10 2.5V15.7",
+    "R": "M0 15.7V0H7.5L10 2.5V5.5L7.5 8H0M5 8L10 12.4V15.7",
+    "A": "M0 15.7V2.5L2.5 0H7.5L10 2.5V15.7M0 9H10", "Z": "M-1.7 0H10V3L0 11V14H11.7",
+}
 
-# Colors
-RAZER_GREEN = (0.0, 0.85, 0.0)  # slightly less neon for app icon clarity
-DARK_BG = (0.08, 0.08, 0.10)
+
+def mark(wheel=("#F2F2F0", "#C9C9C6")):
+    def path(color, points):
+        return f'<path fill="{color}" d="M{"L".join(f"{x:g} {y:g}" for x, y in points)}Z"/>'
+    return "".join(path(left or wheel[0], points) + path(right or wheel[1], [(WIDTH - x, y) for x, y in points])
+                   for left, right, points in SHAPES)
 
 
-def draw_icon(size):
-    """Draw the Razer battery icon at the given pixel size and return PNG data."""
-    rep = NSBitmapImageRep.alloc().initWithBitmapDataPlanes_pixelsWide_pixelsHigh_bitsPerSample_samplesPerPixel_hasAlpha_isPlanar_colorSpaceName_bytesPerRow_bitsPerPixel_(
-        None, size, size, 8, 4, True, False, NSCalibratedRGBColorSpace, 0, 0
-    )
-    ctx = NSGraphicsContext.graphicsContextWithBitmapImageRep_(rep)
-    NSGraphicsContext.setCurrentContext_(ctx)
+def svg(width, height, content):
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:g} {height:g}" role="img">'
+            f'<title>Open Razer</title>{content}</svg>\n')
 
-    s = float(size)
-    pad = s * 0.04
 
-    # --- Background: dark rounded rectangle ---
-    corner = s * 0.20
-    bg_rect = NSMakeRect(pad, pad, s - 2 * pad, s - 2 * pad)
-    bg_path = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(bg_rect, corner, corner)
-    NSColor.colorWithCalibratedRed_green_blue_alpha_(DARK_BG[0], DARK_BG[1], DARK_BG[2], 1.0).setFill()
-    bg_path.fill()
+def wordmark(color, wheel):
+    strokes, x = [], 0
+    for letter in "OPEN RAZER":
+        if letter != " ":
+            strokes.append(f'<path transform="translate({x + 1.7:g} 1.7)" d="{LETTERS[letter]}"/>')
+        x = round(x + (15.8 if letter != " " else 8), 1)
+    text = f'<g fill="none" stroke="{color}" stroke-width="3.4">{"".join(strokes)}</g>'
+    return svg(58 + (x - 2.4) * 1.6, HEIGHT, mark(wheel) + f'<g transform="translate(58 17.2) scale(1.6)">{text}</g>')
 
-    # --- Green circle outline ---
-    cx = s * 0.5
-    cy = s * 0.5
-    circle_r = s * 0.36
-    circle_lw = s * 0.035
 
-    circle_rect = NSMakeRect(cx - circle_r, cy - circle_r, circle_r * 2, circle_r * 2)
-    circle_path = NSBezierPath.bezierPathWithOvalInRect_(circle_rect)
-    NSColor.colorWithCalibratedRed_green_blue_alpha_(RAZER_GREEN[0], RAZER_GREEN[1], RAZER_GREEN[2], 1.0).setStroke()
-    circle_path.setLineWidth_(circle_lw)
-    circle_path.stroke()
-
-    # --- Vertical battery ---
-    # Battery body: centered, vertical orientation
-    bw = s * 0.26   # battery width
-    bh = s * 0.38   # battery height
-    bx = cx - bw / 2
-    by = cy - bh / 2 - s * 0.03  # shift down slightly to make room for terminal
-    bcorner = s * 0.03
-
-    body_rect = NSMakeRect(bx, by, bw, bh)
-    body_path = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(body_rect, bcorner, bcorner)
-    NSColor.colorWithCalibratedRed_green_blue_alpha_(RAZER_GREEN[0], RAZER_GREEN[1], RAZER_GREEN[2], 1.0).setStroke()
-    body_path.setLineWidth_(s * 0.022)
-    body_path.stroke()
-
-    # --- Battery terminal (top nub) ---
-    tw = bw * 0.40
-    th = s * 0.05
-    tx = cx - tw / 2
-    ty = by + bh  # sits on top of the body
-    tcorner = s * 0.015
-
-    term_rect = NSMakeRect(tx, ty, tw, th)
-    term_path = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(term_rect, tcorner, tcorner)
-    NSColor.colorWithCalibratedRed_green_blue_alpha_(RAZER_GREEN[0], RAZER_GREEN[1], RAZER_GREEN[2], 1.0).setFill()
-    term_path.fill()
-
-    # --- Charge segments (3 green bars inside battery) ---
-    seg_pad = s * 0.035  # padding inside battery body
-    seg_gap = s * 0.02   # gap between segments
-    num_segments = 3
-
-    seg_area_x = bx + seg_pad
-    seg_area_y = by + seg_pad
-    seg_area_w = bw - 2 * seg_pad
-    seg_area_h = bh - 2 * seg_pad
-
-    total_gaps = seg_gap * (num_segments - 1)
-    seg_h = (seg_area_h - total_gaps) / num_segments
-    seg_corner = s * 0.015
-
-    for i in range(num_segments):
-        sy = seg_area_y + i * (seg_h + seg_gap)
-        seg_rect = NSMakeRect(seg_area_x, sy, seg_area_w, seg_h)
-        seg_path = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(seg_rect, seg_corner, seg_corner)
-        NSColor.colorWithCalibratedRed_green_blue_alpha_(RAZER_GREEN[0], RAZER_GREEN[1], RAZER_GREEN[2], 0.9).setFill()
-        seg_path.fill()
-
-    ctx.flushGraphics()
-    NSGraphicsContext.setCurrentContext_(None)
-
-    png_data = rep.representationUsingType_properties_(NSPNGFileType, None)
-    return png_data
+def icon(size):
+    """The mark on a black tile, with the margins that macOS uses."""
+    image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    margin = size * (0.1 if size > 32 else 0.03)
+    tile = QRectF(margin, margin, size - 2 * margin, size - 2 * margin)
+    painter.setPen(QPen(QColor("#333331"), max(1, size * 0.006)))
+    painter.setBrush(QColor("#080808"))
+    painter.drawRoundedRect(tile, tile.width() * 0.225, tile.width() * 0.225)
+    height = tile.height() * (0.7 if size > 32 else 0.8)
+    width = height * WIDTH / HEIGHT
+    renderer = QSvgRenderer(QByteArray(svg(WIDTH, HEIGHT, mark()).encode()))
+    renderer.render(painter, QRectF((size - width) / 2, (size - height) / 2, width, height))
+    painter.end()
+    return image
 
 
 def main():
-    os.makedirs(ICONSET_DIR, exist_ok=True)
-
-    for filename, px in ICON_SIZES:
-        print(f"  Generating {filename} ({px}x{px})...")
-        png_data = draw_icon(px)
-        path = os.path.join(ICONSET_DIR, filename)
-        png_data.writeToFile_atomically_(path, True)
-
-    print("  Converting to .icns...")
-    result = subprocess.run(
-        ["iconutil", "--convert", "icns", ICONSET_DIR, "--output", ICNS_PATH],
-        capture_output=True, text=True,
-    )
-    if result.returncode != 0:
-        print(f"  ERROR: iconutil failed: {result.stderr}", file=sys.stderr)
-        sys.exit(1)
-
-    print(f"  Done: {ICNS_PATH}")
+    app = QGuiApplication([])  # noqa: F841 - Qt needs it for drawing
+    logo = RESOURCES / "logo"
+    logo.mkdir(exist_ok=True)
+    (logo / "mark.svg").write_text(svg(WIDTH, HEIGHT, mark()))
+    (logo / "logo-dark.svg").write_text(wordmark("#F2F2F0", ("#F2F2F0", "#C9C9C6")))
+    (logo / "logo-light.svg").write_text(wordmark("#080808", ("#454543", "#080808")))
+    icon(512).save(str(logo / "icon.png"))
+    with tempfile.TemporaryDirectory() as folder:
+        iconset = Path(folder) / "AppIcon.iconset"
+        iconset.mkdir()
+        for size in (16, 32, 128, 256, 512):
+            icon(size).save(str(iconset / f"icon_{size}x{size}.png"))
+            icon(size * 2).save(str(iconset / f"icon_{size}x{size}@2x.png"))
+        subprocess.run(["iconutil", "--convert", "icns", str(iconset), "--output", str(RESOURCES / "AppIcon.icns")],
+                       check=True)
 
 
 if __name__ == "__main__":

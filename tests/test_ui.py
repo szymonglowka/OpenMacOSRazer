@@ -5,15 +5,19 @@ import time
 import pytest
 
 pytest.importorskip("PyQt6")
-from PyQt6.QtCore import QPoint, QSettings, Qt  # noqa: E402
+from PyQt6.QtCore import QEvent, QPoint, QSettings, Qt  # noqa: E402
+from PyQt6.QtGui import QKeyEvent  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-import razer_common as razer  # noqa: E402
-import razer_dialogs  # noqa: E402
-import razer_history  # noqa: E402
-import razer_state  # noqa: E402
-import razer_ui  # noqa: E402
+from open_razer import hardware as razer  # noqa: E402
+from open_razer.ui import dialogs as razer_dialogs  # noqa: E402
+from open_razer import history as razer_history  # noqa: E402
+from open_razer import state as razer_state  # noqa: E402
+from open_razer import onboard  # noqa: E402
+from open_razer.settings import Settings  # noqa: E402
+from open_razer.ui import assign, theme  # noqa: E402
+from open_razer.ui import window as razer_ui  # noqa: E402
 
 
 # Kept alive on purpose: if the garbage collector destroys one QSettings while
@@ -45,7 +49,7 @@ def window(qt, tmp_path):
 
 
 def settle(win):
-    for _ in range(5):
+    for _ in range(20):  # the buttons of a keyboard arrive in small groups
         win.worker.wait()
         QApplication.processEvents()
 
@@ -71,19 +75,20 @@ def test_loads_state_without_writing(window, bus, mouse):
     assert win.effect_combo.currentData() == "static"
     assert win.color_button.color() == (10, 20, 30)
     assert (win.brightness.value(), win.dpi_spin.value(), win.poll_combo.currentData()) == (33, 3200, 1000)
-    assert "Battery 35%" in win.info.text()
+    assert win.battery.text() == "Battery 35%"
     assert all(report[7] >= 0x80 for _, report in bus.sent)
 
 
 def test_only_supported_controls_are_visible(window, keyboard):
     win = window()
-    assert not win.dpi_spin.isVisible()
+    win.show_tab("performance")
+    assert not win.dpi_spin.isVisible() and win.poll_combo.isVisible()
+    win.show_tab("lighting")
     assert not win.zone_combo.isVisible()
-    assert win.poll_combo.isVisible()
     pick(win.effect_combo, "wave")
-    assert win.direction_row.isVisible() and not win.color_button.isVisible()
+    assert win.reverse.isVisible() and not win.color_button.isVisible()
     pick(win.effect_combo, "breathing_dual")
-    assert win.color2_button.isVisible() and not win.direction_row.isVisible()
+    assert win.color2_button.isVisible() and not win.reverse.isVisible()
 
 
 def test_changes_reach_the_device(window, mouse):
@@ -124,6 +129,7 @@ def test_key_colors_are_applied_and_remembered(window, keyboard):
     win = window()
     pick(win.effect_combo, "custom")
     settle(win)
+    win.show_tab("lighting")
     assert win.btn_keys.isVisible()
     assert razer.get_effect(keyboard, "all") == {"effect": "custom"}
     win._apply_key_colors(keyboard, {(1, 2): (9, 8, 7)})
@@ -161,13 +167,149 @@ def test_profiles(window, mouse, monkeypatch):
     settle(win)
     razer.set_dpi(mouse, 800)
     razer.set_brightness(mouse, "scroll", 90)
-    win._apply_profile()
+    win._apply_profile("Game")
     settle(win)
     assert "applied" in win.status.text()
     assert (razer.get_dpi(mouse), razer.get_brightness(mouse, "scroll")) == ((3200, 3200), 33)
     monkeypatch.setattr(razer_ui.QMessageBox, "question", lambda *a: razer_ui.QMessageBox.StandardButton.Yes)
-    win._delete_profile()
-    assert razer_state.profile_names() == [] and not win.btn_profile_apply.isEnabled()
+    assert "Game" in [a.text() for a in win.profile_menu.actions()]
+    win._delete_profile("Game")
+    assert razer_state.profile_names() == []
+    assert [a.text() for a in win.profile_menu.actions()] == ["Save current settings…"]
+
+
+def show(win, name):
+    index = next(i for i in range(win.device_combo.count()) if name in win.device_combo.itemText(i))
+    win.device_combo.setCurrentIndex(index)
+    win.device_combo.activated.emit(index)
+    settle(win)
+
+
+def click(drawing, button):
+    drawing.grab()  # places the buttons
+    QTest.mouseClick(drawing, Qt.MouseButton.LeftButton, pos=drawing._areas[button][0].center().toPoint())
+
+
+def press(widget, key, code, modifiers=Qt.KeyboardModifier.NoModifier, release=True):
+    for kind in (QEvent.Type.KeyPress, QEvent.Type.KeyRelease)[:1 + release]:
+        QApplication.sendEvent(widget, QKeyEvent(kind, key, modifiers, 0, code, 0))
+
+
+def test_mouse_button_gets_a_shortcut(window, mouse):
+    win = window()
+    click(win.buttons_drawing, 0x04)
+    assert win.assign.title.text() == "Back button" and "Back" in win.assign.now.text()
+    pick_kind(win, "Keyboard shortcut")
+    win.assign.shortcut.listen.setChecked(True)
+    press(win.assign.shortcut.listen, Qt.Key.Key_C, 8, Qt.KeyboardModifier.ControlModifier)
+    assert not win.assign.shortcut.listen.isChecked()
+    win.assign.btn_save.click()
+    settle(win)
+    assert onboard.describe(onboard.read(mouse, 0x04)) == "⌘C" and "⌘C" in win.assign.now.text()
+    win.assign.btn_reset.click()
+    settle(win)
+    assert onboard.read(mouse, 0x04) == onboard.factory(mouse, 0x04)
+
+
+def pick_kind(win, text):
+    win.assign.kind.setCurrentText(text)
+    win.assign.kind.activated.emit(win.assign.kind.currentIndex())
+
+
+def test_mouse_offers_no_macros(window, mouse):
+    win = window()
+    click(win.buttons_drawing, 0x05)
+    assert win.assign.editors.currentWidget().choice.currentText() == "Forward"
+    click(win.buttons_drawing, 0x60)
+    assert win.assign.kind.currentText() == "DPI" and win.assign.kind.findText("Macro") < 0
+
+
+def test_macro_is_recorded_and_shown_again(window, keyboard):
+    win = window()
+    win.buttons_drawing.select(0xA0)
+    pick_kind(win, "Macro")
+    macro = win.assign.macro
+    macro.record.setChecked(True)
+    press(macro.record, Qt.Key.Key_A, 0)
+    press(macro.record, Qt.Key.Key_Tab, 48, release=False)  # Tab must not move the focus, and is released at the end
+    macro.record.setChecked(False)
+    a, tab = onboard.USAGES["A"], onboard.USAGES["Tab"]
+    assert [s for s in macro.steps if s[0] != "wait"] == [("down", a), ("up", a), ("down", tab), ("up", tab)]
+    macro.times.setValue(2)
+    win.assign.btn_save.click()
+    settle(win)
+    assert "saved" in win.status.text()
+    win.assign.macro.set_steps([])
+    win.buttons_drawing.select(0xA0)
+    settle(win)
+    assert win.assign.macro.steps[0] == ("down", a) and win.assign.macro.times.value() == 2
+
+
+def test_empty_macro_is_explained(window, keyboard):
+    win = window()
+    win.buttons_drawing.select(0xA1)
+    pick_kind(win, "Macro")
+    win.assign.btn_save.click()
+    settle(win)
+    assert "empty" in win.status.text()
+
+
+def test_reset_all_buttons(window, mouse, monkeypatch):
+    onboard.assign(mouse, 0x05, onboard.off())
+    win = window()
+    monkeypatch.setattr(assign.QMessageBox, "question", lambda *a: assign.QMessageBox.StandardButton.Yes)
+    win.buttons_drawing.select(0x05)
+    win.assign.btn_reset_all.click()
+    settle(win)
+    assert onboard.read(mouse, 0x05) == onboard.factory(mouse, 0x05)
+
+
+def test_buttons_can_be_reached_with_the_keyboard(window, mouse):
+    win = window()
+    win.buttons_drawing.grab()
+    QTest.keyClick(win.buttons_drawing, Qt.Key.Key_Right)
+    assert win.assign.button in onboard.layout(mouse)["factory"]
+    assert win.assign.title.text() in win.buttons_drawing.accessibleName()
+
+
+def test_other_keyboards_use_macos_remapping(window, bus):
+    bus.add(0x0221)
+    win = window()
+    win.show_tab("buttons")
+    assert win.btn_remap.isVisible() and not win.assign.isVisible()
+
+
+def test_switching_devices_with_buttons(window, mouse, keyboard):
+    win = window()
+    for name, button in (("Basilisk", 0x60), ("BlackWidow", 0xA0), ("Basilisk", 0x60)):
+        show(win, name)
+        win.show_tab("buttons")
+        click(win.buttons_drawing, button)
+        assert win.assign.button == button
+
+
+def test_lights_off_settings_are_saved(window, mouse):
+    win = window()
+    pick(win.idle_combo, 5)
+    win.sleep_switch.click()
+    saved = Settings()
+    assert (saved.get("lights_off_idle"), saved.get("lights_off_on_sleep")) == (5, True)
+
+
+def test_both_themes_have_readable_text():
+    def light(color):
+        parts = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+    def contrast(a, b):
+        high, low = sorted((light(a), light(b)), reverse=True)
+        return (high + 0.05) / (low + 0.05)
+
+    assert contrast(theme.INK, theme.LIME) >= 4.5
+    for t in (theme.DARK, theme.LIGHT):
+        for text in (t.text, t.muted, t.mark, t.danger):
+            assert contrast(text, t.card) >= 4.5 and contrast(text, t.page) >= 4.5
 
 
 def test_untested_device_offers_a_report(window, bus):
@@ -181,8 +323,9 @@ def test_battery_chart(window, mouse):
     for hours, level in ((30, 60), (20, 50), (0, 40)):
         razer_history.record(mouse["pid"], level, False, now - hours * 3600)
     win = window()
+    win.show_tab("device")
     assert win.chart.isVisible() and not win.chart.grab().isNull()
-    assert "about 2 days left" in win.info.text()
+    assert "About 2 days left" in win.info.text()
 
 
 def test_errors_are_shown_in_the_window(window, bus, mouse):
@@ -220,6 +363,7 @@ def test_switching_devices(window, mouse, keyboard):
         win.device_combo.setCurrentIndex(i)
         win.device_combo.activated.emit(i)
         settle(win)
+        win.show_tab("performance")
         assert win.dpi_spin.isVisible() == ("dpi" in win.get_selected_device()["spec"])
 
 

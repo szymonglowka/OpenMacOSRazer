@@ -2,8 +2,8 @@ import json
 
 import pytest
 
-import settings
-from settings import DEFAULTS, Settings
+from open_razer import settings
+from open_razer.settings import DEFAULTS, Settings
 
 
 def write(data):
@@ -40,3 +40,12 @@ def test_round_trip_leaves_no_temp_files(tmp_path):
 def test_set_rejects(key, value, error):
     with pytest.raises(error):
         Settings().set(key, value)
+
+
+def test_two_programs_share_the_file():
+    first, second = Settings(), Settings()
+    first.set("lights_off_idle", 5)
+    second.set("poll_interval", 600)
+    assert first.reload_if_changed() and not first.reload_if_changed()
+    assert (first.get("lights_off_idle"), first.get("poll_interval")) == (5, 600)
+    assert Settings().get("lights_off_idle") == 5

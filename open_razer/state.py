@@ -12,11 +12,11 @@ import logging
 import os
 import tempfile
 
-import razer_common as razer
-import razer_remap
-import settings
+from open_razer import hardware as razer
+from open_razer import remap as razer_remap
+from open_razer import settings
 
-logger = logging.getLogger("razer_state")
+logger = logging.getLogger(__name__)
 
 SECTIONS = ("effects", "keys", "remap", "profiles", "dimmed")
 
@@ -202,7 +202,7 @@ def apply_profile(name, devices):
 # --- Sleep and reconnecting ------------------------------------------------------
 
 def lights_off(devices):
-    """Turn lighting off and remember the brightness. Safe to call twice."""
+    """Turn lighting off and remember the brightness. Safe to call again and again."""
     for device in devices:
         for zone, zone_spec in device["spec"].get("zones", {}).items():
             level = razer.get_brightness(device, zone) if "brightness" in zone_spec else None

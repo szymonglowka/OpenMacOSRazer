@@ -1,5 +1,5 @@
 line-length = 120
-extend-exclude = ["razer_devices.py"]
+extend-exclude = ["open_razer/devices.py"]
 
 [lint]
 select = ["E", "F", "W", "B", "S"]

@@ -30,7 +30,6 @@ OUTPUT_DIR = os.path.join(PROJECT_ROOT, "resources", "battery_icons")
 SIZE = 44  # px (22pt @2x)
 
 # --- Colors (r, g, b, a) ---
-OUTLINE_DARK = (0.20, 0.20, 0.22, 1.0)
 OUTLINE_GRAY = (0.55, 0.55, 0.55, 1.0)
 RED = (0.80, 0.18, 0.15, 1.0)
 ORANGE = (0.90, 0.49, 0.13, 1.0)
@@ -70,7 +69,7 @@ def _color(r, g, b, a=1.0):
     return NSColor.colorWithCalibratedRed_green_blue_alpha_(r, g, b, a)
 
 
-def _draw_outline(color=OUTLINE_DARK):
+def _draw_outline(color=OUTLINE_GRAY):
     """Draw battery body outline and cap."""
     b = BODY
     body = NSBezierPath.bezierPathWithRoundedRect_xRadius_yRadius_(

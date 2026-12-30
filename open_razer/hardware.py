@@ -22,13 +22,12 @@ import threading
 import time
 from concurrent.futures import Future
 
-import razer_protocol as protocol
-from razer_devices import DEVICES
-from razer_protocol import REPORT_LEN, calculate_crc, construct_razer_report  # noqa: F401 (re-export)
+from open_razer import protocol
+from open_razer.devices import DEVICES
+from open_razer.protocol import REPORT_LEN, calculate_crc, construct_razer_report  # noqa: F401 (re-export)
 
-logger = logging.getLogger("razer_common")
+logger = logging.getLogger(__name__)
 
-VERSION = "1.3.0"
 RAZER_VID = 0x1532
 
 # Devices whose lighting and settings were checked on real hardware under macOS.
@@ -377,12 +376,12 @@ def failure_reason(device: dict) -> str:
     return "The device did not answer. If it is wireless, move it to wake it up and try again."
 
 
-def _arguments(device, report, desc):
+def query(device, report, desc):
     response = send_and_receive_report(device, report, desc)
     return None if response is None else response[_ARGS:_CRC]
 
 
-def _require(device, reports, desc, silent=False):
+def send(device, reports, desc, silent=False):
     if send_reports(device, reports, desc, silent) is None:
         raise RazerError(failure_reason(device))
 
@@ -403,7 +402,7 @@ def _battery_tid(device):
 
 def get_battery_level(device: dict) -> int:
     """Battery level in percent, or -1 if it cannot be read."""
-    args = _arguments(device, protocol.battery_report(_battery_tid(device)), "get_battery_level")
+    args = query(device, protocol.battery_report(_battery_tid(device)), "get_battery_level")
     return -1 if args is None else round(args[1] / 255 * 100)
 
 
@@ -411,7 +410,7 @@ def get_charging_status(device: dict) -> bool:
     """True while charging. False if not, if unknown, or if it runs on AA cells."""
     if not _spec(device).get("charging", True):
         return False
-    args = _arguments(device, protocol.charging_report(_battery_tid(device)), "get_charging_status")
+    args = query(device, protocol.charging_report(_battery_tid(device)), "get_charging_status")
     return args is not None and args[1] > 0
 
 
@@ -421,7 +420,7 @@ def _profile(device, op):
     """Some keyboards store lighting per on-board profile; use the active one."""
     if op[0] != "ext_profile":
         return protocol.VARSTORE
-    args = _arguments(device, protocol.active_profile_report(op[1]), "get_active_profile")
+    args = query(device, protocol.active_profile_report(op[1]), "get_active_profile")
     return args[0] if args and args[0] else protocol.VARSTORE
 
 
@@ -433,7 +432,7 @@ def set_effect(device: dict, zone: str, effect: str, color=(0, 0, 0), color2=(0,
         raise RazerError(f"{device['name']} does not support this effect.")
     reports = protocol.effect_reports(op, effect, color, color2, speed,
                                       spec["wave_dirs"][int(reverse)], _profile(device, op))
-    _require(device, reports, f"set_effect:{zone}:{effect}")
+    send(device, reports, f"set_effect:{zone}:{effect}")
 
 
 def set_key_colors(device: dict, colors: dict):
@@ -444,7 +443,7 @@ def set_key_colors(device: dict, colors: dict):
     frame = _spec(device).get("frame")
     if frame is None:
         raise RazerError(f"{device['name']} does not support per-key colors.")
-    _require(device, protocol.frame_reports(frame, colors), "set_key_colors", frame["silent"])
+    send(device, protocol.frame_reports(frame, colors), "set_key_colors", frame["silent"])
 
 
 def get_effect(device: dict, zone: str):
@@ -454,10 +453,10 @@ def get_effect(device: dict, zone: str):
     if op is None or op[0] not in ("ext", "ext_profile"):
         return None
     if "frame" in spec:  # per-key mode is only visible in the temporary store
-        args = _arguments(device, protocol.get_effect_report(op, 0), "get_effect")
+        args = query(device, protocol.get_effect_report(op, 0), "get_effect")
         if args and protocol.parse_effect(args) == {"effect": "custom"}:
             return {"effect": "custom"}
-    args = _arguments(device, protocol.get_effect_report(op, _profile(device, op)), "get_effect")
+    args = query(device, protocol.get_effect_report(op, _profile(device, op)), "get_effect")
     state = protocol.parse_effect(args) if args else None
     if state and "direction" in state:
         direction = state.pop("direction")
@@ -476,7 +475,7 @@ def get_brightness(device: dict, zone: str):
     op = _brightness_op(device, zone)
     if op is None:
         return None
-    args = _arguments(device, protocol.brightness_report(op, profile=_profile(device, op)), "get_brightness")
+    args = query(device, protocol.brightness_report(op, profile=_profile(device, op)), "get_brightness")
     return None if args is None else round(args[protocol.brightness_offset(op)] / 255 * 100)
 
 
@@ -485,7 +484,7 @@ def set_brightness(device: dict, zone: str, percent: int):
     if op is None:
         raise RazerError(f"{device['name']} has no brightness control.")
     value = round(max(0, min(100, percent)) / 100 * 255)
-    _require(device, [protocol.brightness_report(op, value, _profile(device, op))], "set_brightness")
+    send(device, [protocol.brightness_report(op, value, _profile(device, op))], "set_brightness")
 
 
 def read_state(device: dict, zone: str) -> dict:
@@ -520,7 +519,7 @@ def get_dpi(device: dict):
     dpi = _spec(device).get("dpi")
     if dpi is None:
         return None
-    args = _arguments(device, protocol.get_dpi_report(dpi["tid"], dpi["store"]), "get_dpi")
+    args = query(device, protocol.get_dpi_report(dpi["tid"], dpi["store"]), "get_dpi")
     return None if args is None else (args[1] << 8 | args[2], args[3] << 8 | args[4])
 
 
@@ -531,7 +530,7 @@ def set_dpi(device: dict, x: int, y: int = None):
     y = x if y is None else y
     if not (100 <= x <= dpi["max"] and 100 <= y <= dpi["max"]):
         raise RazerError(f"DPI must be between 100 and {dpi['max']}.")
-    _require(device, [protocol.set_dpi_report(dpi["tid"], x, y)], "set_dpi")
+    send(device, [protocol.set_dpi_report(dpi["tid"], x, y)], "set_dpi")
 
 
 def get_dpi_stages(device: dict):
@@ -539,7 +538,7 @@ def get_dpi_stages(device: dict):
     tid = _spec(device).get("stages")
     if tid is None:
         return None
-    args = _arguments(device, protocol.get_dpi_stages_report(tid), "get_dpi_stages")
+    args = query(device, protocol.get_dpi_stages_report(tid), "get_dpi_stages")
     return None if args is None else protocol.parse_dpi_stages(args)
 
 
@@ -552,7 +551,7 @@ def set_dpi_stages(device: dict, active: int, stages: list):
     if not 1 <= active <= len(stages) <= protocol.MAX_DPI_STAGES \
             or not all(100 <= v <= highest for stage in stages for v in stage):
         raise RazerError(f"Enter 1 to {protocol.MAX_DPI_STAGES} DPI stages between 100 and {highest}.")
-    _require(device, [protocol.set_dpi_stages_report(tid, active, stages)], "set_dpi_stages")
+    send(device, [protocol.set_dpi_stages_report(tid, active, stages)], "set_dpi_stages")
 
 
 def get_poll_rate(device: dict):
@@ -560,7 +559,7 @@ def get_poll_rate(device: dict):
     poll = _spec(device).get("poll")
     if poll is None:
         return None
-    args = _arguments(device, protocol.get_poll_rate_report(poll["tid"], poll["version"]), "get_poll_rate")
+    args = query(device, protocol.get_poll_rate_report(poll["tid"], poll["version"]), "get_poll_rate")
     return None if args is None else protocol.parse_poll_rate(args, poll["version"])
 
 
@@ -568,11 +567,11 @@ def set_poll_rate(device: dict, rate: int):
     poll = _spec(device).get("poll")
     if poll is None or rate not in poll["rates"]:
         raise RazerError(f"{device['name']} does not support {rate} Hz.")
-    _require(device, protocol.set_poll_rate_reports(poll, rate), "set_poll_rate")
+    send(device, protocol.set_poll_rate_reports(poll, rate), "set_poll_rate")
 
 
 def get_firmware_version(device: dict):
     if get_device_type(device.get("pid")) == "headset":
         return None
-    args = _arguments(device, protocol.firmware_report(device["transaction_id"]), "get_firmware_version")
+    args = query(device, protocol.firmware_report(device["transaction_id"]), "get_firmware_version")
     return None if args is None else f"{args[0]}.{args[1]}"

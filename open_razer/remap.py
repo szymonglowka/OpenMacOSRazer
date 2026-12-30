@@ -8,7 +8,7 @@ restarts, so the menu bar app applies it again.
 import json
 import subprocess
 
-from razer_common import RAZER_VID, RazerError
+from open_razer.hardware import RAZER_VID, RazerError
 
 _KEYBOARD, _CONSUMER = 0x7_0000_0000, 0xC_0000_0000
 

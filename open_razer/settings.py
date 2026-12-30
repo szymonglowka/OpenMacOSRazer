@@ -5,7 +5,7 @@ import logging
 import os
 import tempfile
 
-logger = logging.getLogger("razer_battery_tray")
+logger = logging.getLogger(__name__)
 
 CONFIG_DIR = os.path.expanduser("~/.config/razer-battery")
 CONFIG_FILE = os.path.join(CONFIG_DIR, "settings.json")
@@ -15,19 +15,23 @@ DEFAULTS = {
     "low_battery_threshold": 20,
     "low_battery_notify": True,
     "lights_off_on_sleep": False,
+    "lights_off_idle": 10,           # minutes without mouse or keyboard input, 0 = never
     "display_mode": "icon_percent",  # icon_percent | percent_only | icon_only
 }
+
+IDLE_CHOICES = {0: "Never", 1: "1 minute", 5: "5 minutes", 10: "10 minutes", 30: "30 minutes"}
 
 SETTING_TYPES = {
     "poll_interval": int,
     "low_battery_threshold": int,
     "low_battery_notify": bool,
     "lights_off_on_sleep": bool,
+    "lights_off_idle": int,
     "display_mode": str,
 }
 
 VALID_DISPLAY_MODES = {"icon_percent", "percent_only", "icon_only"}
-RANGES = {"poll_interval": (60, 3600), "low_battery_threshold": (1, 100)}
+RANGES = {"lights_off_idle": (0, 240), "poll_interval": (60, 3600), "low_battery_threshold": (1, 100)}
 
 
 def _check(key, value):
@@ -45,6 +49,7 @@ def _check(key, value):
 class Settings:
     def __init__(self):
         self._data = dict(DEFAULTS)
+        self._stamp = None
         self.load()
 
     def load(self):
@@ -52,6 +57,7 @@ class Settings:
         if not os.path.exists(CONFIG_FILE):
             return
         try:
+            self._stamp = os.stat(CONFIG_FILE).st_mtime_ns
             with open(CONFIG_FILE, "r") as f:
                 saved = json.load(f)
             if isinstance(saved, dict):
@@ -63,7 +69,7 @@ class Settings:
                             logger.warning("%s; using default", e)
                             continue
                         self._data[key] = saved[key]
-                logger.info("Settings loaded from %s", CONFIG_FILE)
+                logger.debug("Settings loaded from %s", CONFIG_FILE)
             else:
                 logger.warning("Settings file has invalid structure, using defaults")
         except (json.JSONDecodeError, ValueError) as e:
@@ -98,5 +104,18 @@ class Settings:
         if key not in SETTING_TYPES:
             raise ValueError(f"Unknown setting key: {key!r}")
         _check(key, value)
+        self.load()  # the menu bar app and the settings window share this file
         self._data[key] = value
         self.save()
+
+    def reload_if_changed(self) -> bool:
+        """Pick up changes made by the other app. -> True if there were any"""
+        try:
+            stamp = os.stat(CONFIG_FILE).st_mtime_ns
+        except OSError:
+            return False
+        if stamp == self._stamp:
+            return False
+        before = dict(self._data)
+        self.load()
+        return self._data != before

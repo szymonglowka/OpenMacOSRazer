@@ -9,7 +9,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PYTHON="${PYTHON:-python3}"
-VERSION="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' razer_common.py)"
+VERSION="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' open_razer/__init__.py)"
 APP="dist/Razer Battery.app"
 ZIP="dist/Razer-Battery-v${VERSION}-macOS-$(uname -m).zip"
 VENV="build/venv"

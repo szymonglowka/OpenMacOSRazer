@@ -3,7 +3,7 @@
 import os
 import re
 
-with open("razer_common.py") as source:
+with open("open_razer/__init__.py") as source:
     VERSION = re.search(r'^VERSION = "(.+)"', source.read(), re.M).group(1)
 SIGN_IDENTITY = os.environ.get("SIGN_IDENTITY")  # e.g. "Developer ID Application: Name (TEAMID)"
 

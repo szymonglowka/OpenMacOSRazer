@@ -7,11 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-import razer_common as razer
-import razer_history as history
-import razer_remap as remap
-import razer_state as state
-import settings
+from open_razer import hardware as razer
+from open_razer import history
+from open_razer import remap
+from open_razer import state
+from open_razer import settings
 
 HOUR = 3600
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate razer_devices.py from an OpenRazer checkout.
+"""Generate open_razer/devices.py from an OpenRazer checkout.
 
     git clone --depth 1 https://github.com/openrazer/openrazer.git /tmp/openrazer
     python3 scripts/sync_openrazer.py /tmp/openrazer
@@ -21,7 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from razer_protocol import POLL_CODES  # noqa: E402
 
-OUT = Path(__file__).resolve().parent.parent / "razer_devices.py"
+OUT = Path(__file__).resolve().parent.parent / "open_razer" / "devices.py"
 
 LEDS = {
     "ZERO_LED": 0x00, "SCROLL_WHEEL_LED": 0x01, "LOGO_LED": 0x04,
