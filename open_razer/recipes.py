@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import urllib.parse
 
-from open_razer import keyboard_show, onboard, state
+from open_razer import actions, keyboard_show, onboard, state
 from open_razer.hardware import RazerError
 
 GALLERY = "https://raw.githubusercontent.com/szymonglowka/OpenMacOSRazer/main/gallery/recipes.json"
@@ -46,7 +46,10 @@ def parse_shortcut(text) -> bytes:
     while text and text[0] in onboard.MODIFIERS and text not in onboard.USAGES:
         signs, text = signs + text[0], text[1:]
     if text in onboard.USAGES:
-        return keyboard_show.shortcut(text, sorted(set(signs)))
+        function = keyboard_show.shortcut(text, sorted(set(signs)))
+        if function in map(actions.slot_function, range(len(actions.SLOTS))):
+            raise ValueError("this shortcut starts actions on the Mac")
+        return function
     if not signs and text in onboard.MEDIA_USAGES:
         return onboard.media(onboard.MEDIA_USAGES[text])
     raise ValueError(f"Unknown key: {text[:30]}")
@@ -113,6 +116,8 @@ def lines(recipe) -> list:
     for item in recipe["keys"]:
         colors.setdefault(item["color"], []).append(item["key"])
     result += [f"{color}: {' '.join(keys)}" for color, keys in colors.items()]
+    if recipe.get("effect") == "keys" and "color" in recipe:
+        result.append(f"{recipe['color']}: all other keys")
     result += [f"{item['button']}: {item['shortcut']}" for item in recipe["buttons"]]
     return result or ["Changes nothing"]
 

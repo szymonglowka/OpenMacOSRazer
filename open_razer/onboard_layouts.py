@@ -127,6 +127,12 @@ BLACKWIDOW_V4_PRO_KEYS = [
     (0xce, 'Vol −', 20.5, -1.1, 1, 1),
 ]
 
+
+def _side(key, x, y):
+    """Tells apart the keys that a keyboard has twice."""
+    return "Numpad " if x >= 18.5 and y >= 1 and key != 0x5A else "Right " if key in (0x39, 0x3E, 0x40) else ""
+
+
 ONBOARD = {
     0x00B9: {  # Basilisk V3 X HyperSpeed
         "shift_name": "With Hypershift held",
@@ -147,7 +153,8 @@ ONBOARD = {
         "names": {0xA9: "Command dial button", 0xCF: "Side button 1", 0xD0: "Side button 2", 0xD1: "Side button 3",
                   0xC9: "Previous track key", 0xCA: "Next track key", 0xCD: "Play / Pause key", 0xC8: "Mute key",
                   0xCC: "Volume wheel up", 0xCE: "Volume wheel down",
-                  **{key: f"{label} key" for key, label, *_ in BLACKWIDOW_V4_PRO_KEYS if not 0xA9 <= key <= 0xD1}},
+                  **{key: f"{_side(key, x, y)}{label} key" for key, label, x, y, *_ in BLACKWIDOW_V4_PRO_KEYS
+                     if not 0xA9 <= key <= 0xD1}},
         "extra": [0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA9, 0xCF, 0xD0, 0xD1],
         "locked": [0x3B],  # Fn: the keyboard needs it for its own shortcuts
         "keys": BLACKWIDOW_V4_PRO_KEYS,

@@ -12,7 +12,7 @@ on keyboards with per-key colors. Use it for a failed build, a new message, or a
 | `key` | Name of the key: `M1` to `M5`, `Esc`, `F1`, `Q`, `Space`, … |
 | `color` | `#rrggbb` |
 | `blink` | Optional, `true` to blink |
-| `open` | Optional, an `https://` address. Only for M1 to M5: pressing the lit key opens it |
+| `open` | Optional, an `https://` address. Only for M1 to M5 of the BlackWidow V4 Pro: pressing the lit key opens it |
 
 - Delete the file to turn the key off.
 - A file that is not written again for an hour is ignored, so a script that stopped cannot leave a key lit.

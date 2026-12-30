@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-pytest.importorskip("rumps")
+rumps = pytest.importorskip("rumps")
 from open_razer import tray  # noqa: E402
 from open_razer import hardware as razer  # noqa: E402
 from open_razer import state as razer_state  # noqa: E402
@@ -336,6 +336,7 @@ def test_deleted_profile_is_ignored(app, monkeypatch, mouse):
 
 
 def test_battery_on_the_keyboard(app, keyboard):
+    razer.set_effect(keyboard, "all", "spectrum")
     app._show.connected([keyboard], [keyboard["pid"]])
     app._set_key_battery("always")
     app._apply([ok(35)])
@@ -405,3 +406,15 @@ def test_dpi_popup_can_be_switched_off(app, monkeypatch):
     app.settings.set("dpi_popup", False)
     app._show_dpi(1600)
     assert shown == [800]
+
+
+def test_quit_gives_the_keyboard_back(app, keyboard):
+    razer.set_effect(keyboard, "all", "spectrum")
+    app._show.connected([keyboard], [keyboard["pid"]])
+    app._show.countdown = (0, 100)
+    app._show.step(1)
+    assert razer.get_effect(keyboard, "all")["effect"] == "custom"
+    assert app._show.stop in rumps.events.before_quit.callbacks
+    app._show.stop()
+    app._show.step(2)
+    assert razer.get_effect(keyboard, "all")["effect"] == "spectrum"

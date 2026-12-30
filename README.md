@@ -217,11 +217,11 @@ terminal:
 |---|---|
 | Blue wave | Claude is working (optional) |
 | Green flash | Claude is done |
-| Blinking red, M1 green, M2 red | Claude asks for permission: **M1** says yes, **M2** says no |
-| Blinking red, M1 white | Claude is waiting somewhere else: **M1** shows it in the desktop app |
+| Blinking red, M1 green, M2 red | Claude asks for permission: **M1** says yes, **M2** says no (BlackWidow V4 Pro) |
+| Blinking red, M1 white | The question needs the screen: **M1** shows it in the desktop app (BlackWidow V4 Pro) |
 
-M1 and M2 answer only while Claude or a terminal is in front and exactly one question is open. You can always answer on
-the screen as well. To know what Claude is doing, the app adds a small script to the hooks in `~/.claude/settings.json`,
+M1 and M2 answer only while Claude or a terminal is in front, the question is lit on the keyboard and no other question
+is open. You can always answer on the screen as well. To know what Claude is doing, the app adds a small script to the hooks in `~/.claude/settings.json`,
 keeps a backup next to it, and removes the script from there when you choose **Off**. Sessions that are already open may
 notice this only after a restart.
 
@@ -293,6 +293,8 @@ recording, and buttons with Mac actions send key combinations that the app has r
 
 The apps use the network only when you open the gallery, check for a new version, or switch on **Look for new versions
 every day**. They then read a file from GitHub and send nothing about you or your devices.
+**Create from a description…** gives your text and the names of your devices and buttons to Claude, through the Claude
+app or, without it, through Claude Code.
 
 Device definitions are generated from OpenRazer, so new devices can be added by running one script:
 

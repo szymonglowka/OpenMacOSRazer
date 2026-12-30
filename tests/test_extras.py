@@ -209,6 +209,7 @@ F1, NUMBER_1, KEY_M1 = (0, 3), (1, 2), (1, 0)
 
 @pytest.fixture
 def show(keyboard):
+    razer.set_effect(keyboard, "all", "spectrum")
     show = keyboard_show.Show(settings.Settings(), threading.Lock())
     show.connected([keyboard], [keyboard["pid"]])
     return show
@@ -245,6 +246,7 @@ def test_lights_stay_off(show, bus):
 
 def test_countdown(show, keyboard):
     state.remember_effect(keyboard["pid"], "all", BLUE_KEYS)
+    razer.set_effect(keyboard, "all", **BLUE_KEYS)
     show.countdown = (0, 1000)
     show.step(1)
     assert show._last[keyboard["pid"]][NUMBER_1] == keyboard_show.LIME
@@ -267,6 +269,7 @@ def test_flash_brings_the_effect_back(monkeypatch, show, keyboard):
 
 def test_lights_after_a_crash(show, keyboard):
     state.remember_effect(keyboard["pid"], "all", BLUE_KEYS)
+    razer.set_effect(keyboard, "all", **BLUE_KEYS)
     show.countdown = (0, 1000)
     show.step(1)
     new = keyboard_show.Show(settings.Settings(), threading.Lock())
@@ -368,12 +371,15 @@ def test_claude_status_from_real_hooks(claude):
     assert claude_code.status(time.time(), 3) == "done" and claude_code.status(time.time() + 5, 3) is None
 
 
-def ask(session="abc-1", tool="Bash"):
+LS = {"command": "ls"}
+
+
+def ask(session="abc-1", tool="Bash", tool_input=None):
     """Claude Code asks for permission; the script runs until it is answered."""
     config = json.load(open(claude_code.config_path()))
     command = config["hooks"]["PermissionRequest"][-1]["hooks"][0]["command"]
     process = subprocess.Popen(["/bin/sh", "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
-    process.stdin.write(json.dumps({"session_id": session, "tool_name": tool, "tool_input": {"command": "ls"}}))
+    process.stdin.write(json.dumps({"session_id": session, "tool_name": tool, "tool_input": tool_input or LS}))
     process.stdin.close()
     return process
 
@@ -419,11 +425,15 @@ def test_answer_claude_from_the_keyboard(asking, show, keyboard, slot, behavior)
     assert onboard.read(keyboard, M1, onboard.LIVE) == onboard.factory(keyboard, M1) and not show._last
 
 
-def test_answer_on_the_screen_ends_the_wait(asking):
+@pytest.mark.parametrize("event", ["PostToolUse", "PostToolUseFailure", "Stop"])
+def test_answer_on_the_screen_ends_the_wait(asking, event):
     process = asking()
     assert wait_for(lambda: claude_code.request(time.time()))
-    run_hook("PostToolUse")
-    assert process.wait(5) == 0 and process.stdout.read() == ""
+    run_hook("PostToolUse", tool_name="Bash", tool_input={"command": "other"})  # at the same time
+    time.sleep(0.6)
+    assert process.poll() is None and claude_code.request(time.time())
+    run_hook(event, tool_name="Bash", tool_input=LS)
+    assert process.wait(5) == 0 and process.stdout.read() == "" and claude_code.request(time.time()) is None
 
 
 def test_no_answer_if_it_is_not_clear_which(asking, show, keyboard):
@@ -453,6 +463,112 @@ def test_claude_does_not_wait_without_the_app(claude):
     claude_code.connect()
     process = ask()
     assert process.wait(5) == 0 and process.stdout.read() == ""
+
+
+def test_claude_stops_the_script_after_an_answer_on_the_screen(asking):
+    process = asking()
+    assert wait_for(lambda: claude_code.request(time.time()))
+    process.kill()
+    later = time.time() + claude_code.REQUEST_LIFE + 1
+    assert claude_code.request(later) is None and claude_code.status(later, 3) is None
+
+
+@pytest.mark.parametrize("session", ["abc-1", "other"])
+@pytest.mark.parametrize("tool", ["AskUserQuestion", "ExitPlanMode"])
+def test_no_answer_while_another_question_is_on_the_screen(asking, show, session, tool):
+    assert asking(session=session, tool=tool).wait(5) == 0
+    process = asking()
+    assert wait_for(lambda: len(claude_code._look(time.time())[1]) == 2)
+    now = time.time()
+    show.step(now)
+    assert show.pressed(28, now + 1) is None and show.pressed(27, now + 1) == claude_code.NEEDS_INPUT
+    assert process.poll() is None
+    run_hook("PostToolUse", session=session, tool_name=tool, tool_input=LS)
+    assert claude_code.request(time.time())
+
+
+def test_names_inside_the_question_do_not_count(asking):
+    asking(tool="mcp__x", tool_input={"session_id": "fake", "tool_name": "AskUserQuestion", "a": 'x "session_id":"b"'})
+    assert wait_for(lambda: claude_code.request(time.time())).startswith("abc-1.")
+
+
+def test_no_answer_while_the_lights_are_off(asking, show, keyboard):
+    process, dark = asking(), [True]
+    show.dark = lambda: dark[0]
+    assert wait_for(lambda: claude_code.request(time.time()))
+    now = time.time()
+    show.step(now)
+    assert onboard.read(keyboard, M1, onboard.LIVE) == onboard.factory(keyboard, M1)
+    dark[0] = False
+    show.pressed(27, now + 1)
+    assert process.poll() is None
+    show.step(now + 1)
+    assert show.pressed(27, now + 1.2) is None and process.poll() is None  # shown only now
+    show.pressed(27, now + 2)
+    assert process.wait(5) == 0
+
+
+def test_no_answer_if_the_question_could_not_be_drawn(asking, show, monkeypatch):
+    def fail(*_):
+        raise razer.RazerError("no answer")
+    process = asking()
+    assert wait_for(lambda: claude_code.request(time.time()))
+    monkeypatch.setattr(razer, "set_key_colors", fail)
+    now = time.time()
+    show.step(now)
+    assert show.pressed(27, now + 1) is None and process.poll() is None
+
+
+def test_new_function_of_a_borrowed_key_stays(show, keyboard):
+    signal(key="M1", color="#ff0000", open="https://example.com/1")
+    now = time.time()
+    show.step(now)
+    onboard.assign(keyboard, M1, onboard.key(A))
+    show.step(now + keyboard_show.SIGNAL_LIFE + 5)
+    assert onboard.read(keyboard, M1, onboard.LIVE) == onboard.key(A)
+
+
+def test_unknown_effect_is_not_replaced(show, bus, monkeypatch):
+    monkeypatch.setattr(razer, "get_effect", lambda *_: None)
+    show.countdown = (0, 100)
+    bus.sent.clear()
+    show.step(1)
+    assert not show._last and not bus.sent
+
+
+def test_own_command_next_to_the_claude_hook_stays(claude):
+    before = {"model": "x"}
+    claude.write_text(json.dumps(before))
+    claude_code.connect()
+    config = json.loads(claude.read_text())
+    config["hooks"]["Stop"][0]["hooks"].append({"type": "command", "command": "mine"})
+    claude.write_text(json.dumps(config))
+    claude_code.disconnect()
+    assert json.loads(claude.read_text())["hooks"] == {"Stop": [{"hooks": [{"type": "command", "command": "mine"}]}]}
+    assert json.loads(open(str(claude) + ".open-razer-backup").read()) == before
+
+
+@pytest.mark.parametrize("slot", range(len(actions.SLOTS)))
+def test_profiles_from_others_cannot_start_actions(slot):
+    signs, key = actions.SLOTS[slot]
+    recipe = {"name": "x", "buttons": [{"button": "Back button", "shortcut": signs[::-1] + key}]}
+    with pytest.raises(razer.RazerError, match="actions on the Mac"):
+        recipes.check(recipe)
+
+
+def test_every_button_has_its_own_name(keyboard):
+    for layout in onboard.ONBOARD.values():
+        assert len(set(layout["names"].values())) == len(layout["names"])
+    onboard.assign(keyboard, 0x02, onboard.key(A))
+    assert recipes.from_devices("x", "", [keyboard])["buttons"] == [{"button": "1 key", "shortcut": "A"}]
+
+
+def test_backup_does_not_claim_a_connection(mouse):
+    settings.Settings().set("claude_keys", "asks")
+    text = backup.create([mouse])
+    settings.Settings().set("claude_keys", "off")
+    backup.restore(backup.parse(text), [mouse])
+    assert settings.Settings().get("claude_keys") == "off"
 
 
 # --- Library, backup, updates ---
@@ -529,6 +645,7 @@ def test_from_one_app_to_another(mouse, keyboard):
 
 def test_profile_saved_while_the_keys_show_the_battery(show, keyboard):
     state.remember_effect(keyboard["pid"], "all", BLUE_KEYS)
+    razer.set_effect(keyboard, "all", **BLUE_KEYS)
     show.countdown = (0, 100)
     show.step(1)
     assert state.capture(keyboard)["zones"]["all"]["effect"]["effect"] == "static"

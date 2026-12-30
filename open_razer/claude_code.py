@@ -1,9 +1,11 @@
 """Shows on the keyboard what Claude Code is doing.
 
 Works in the Claude desktop app and in a terminal. Claude Code runs a small shell script at
-certain moments. The script writes one word per session into ~/.config/razer-battery/claude:
-working, waiting, done or end. When Claude asks for permission, the script also waits for an
-answer from the keyboard; the usual question on the screen stays there and can be answered too.
+certain moments, and the script writes small files into ~/.config/razer-battery/claude:
+- <session>: working, done or end
+- <session>.<question>.<process>: a question for permission. "waiting" while the script waits for an
+  answer from the keyboard, "screen" if only the screen can answer, "end" when it is over.
+The usual question on the screen stays there and can be answered too.
 """
 
 import contextlib
@@ -17,10 +19,10 @@ from open_razer import settings
 from open_razer.hardware import RazerError
 
 CHOICES = {"off": "Off", "asks": "When it needs me or is done", "all": "Also while it works"}
-EVENTS = {"UserPromptSubmit": "working", "PostToolUse": "working", "PermissionRequest": "ask", "Stop": "done",
-          "SessionEnd": "end"}
-WORDS = ("waiting", "done", "working")
-FORGET_AFTER = {"working": 900, "waiting": 3600}  # seconds; an interrupted session never says that it stopped
+EVENTS = {"UserPromptSubmit": "working", "PostToolUse": "used", "PostToolUseFailure": "used",
+          "PermissionRequest": "ask", "Stop": "done", "SessionEnd": "end"}
+WORDS = ("done", "working")
+FORGET_AFTER = {"working": 900, "screen": 3600}  # seconds; an interrupted session never says that it stopped
 
 ANSWER_FOR = 120          # seconds that the script waits for an answer
 REQUEST_LIFE = 3          # seconds; a script that still waits renews its file twice a second
@@ -31,32 +33,47 @@ APPS = {"com.anthropic.claudefordesktop", "com.apple.Terminal", "com.googlecode.
         "dev.warp.Warp-Stable", "net.kovidgoyal.kitty", "org.alacritty", "com.microsoft.VSCode"}
 
 SCRIPT = r"""#!/bin/sh
-# Written by Open Razer. Tells it what a Claude Code session is doing; keeps nothing but the session id.
+# Written by Open Razer. Tells it what a Claude Code session is doing.
+# Keeps the session id and a checksum of each question, never what is in it.
 dir="$(dirname "$0")/claude"
 input=$(cat)
-field() { printf '%s' "$input" | /usr/bin/sed -n 's/.*"'"$1"'" *: *"\([A-Za-z0-9_-]*\)".*/\1/p' | /usr/bin/head -n 1; }
-id=$(field session_id)
-[ -n "$id" ] && mkdir -p "$dir" || exit 0
-if [ "$1" != ask ]; then printf '%s' "$1" > "$dir/$id"; exit 0; fi
+get() { printf '%s' "$input" | /usr/bin/plutil -extract "$1" "$2" -o - - 2>/dev/null; }
+id=$(get session_id raw)
+case "$id" in ""|*[!A-Za-z0-9_-]*) exit 0;; esac
+mkdir -p "$dir" || exit 0
+question() { { get tool_name raw; get tool_input json; } | /sbin/md5 -q; }
+finish() {
+  for file in "$dir/$1"*; do
+    case "$file" in *.answer) ;; *) [ -f "$file" ] && printf end > "$file";; esac
+  done
+}
 
-printf waiting > "$dir/$id"
-case "$(field tool_name)" in ""|AskUserQuestion|ExitPlanMode) exit 0;; esac  # these need more than yes or no
-[ -n "$(/usr/bin/find "$dir/.running" -mmin -1 2>/dev/null)" ] || exit 0      # the menu bar app is not running
-request="$dir/$id.$$"
-printf '' > "$request.answer"
+case "$1" in
+  ask) ;;
+  used) finish "$id.$(question)."; printf working > "$dir/$id"; exit 0;;
+  *) finish "$id."; printf '%s' "$1" > "$dir/$id"; exit 0;;
+esac
+
+file="$dir/$id.$(question).$$"
+case "$(get tool_name raw)" in
+  ""|AskUserQuestion|ExitPlanMode) printf screen > "$file"; exit 0;;  # these need more than yes or no
+esac
+if [ -z "$(/usr/bin/find "$dir/.running" -mmin -1 2>/dev/null)" ]; then  # the menu bar app is not running
+  printf screen > "$file"; exit 0
+fi
+printf '' > "$file.answer"
+printf waiting > "$file"
 end=$(($(date +%s) + 110))
-while [ "$(date +%s)" -lt "$end" ] && [ "$(cat "$dir/$id")" = waiting ]; do
-  printf waiting > "$request"
-  case "$(cat "$request.answer")" in
+while [ "$(cat "$file")" = waiting ]; do
+  touch "$file"
+  case "$(cat "$file.answer")" in
     allow) decision='{"behavior":"allow"}';;
     deny) decision='{"behavior":"deny","message":"The user said no on the keyboard."}';;
-    *) sleep 0.5; continue;;
+    *) [ "$(date +%s)" -lt "$end" ] || { printf screen > "$file"; exit 0; }; sleep 0.5; continue;;
   esac
-  printf working > "$dir/$id"
+  printf end > "$file"
   printf '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":%s}}' "$decision"
-  break
 done
-printf end > "$request"
 exit 0
 """
 
@@ -73,41 +90,44 @@ def config_path():
     return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "settings.json")
 
 
-def status(now, done_for):
-    """The most urgent word of all sessions, or None."""
-    found = set()
+def _look(now, done_for=0):
+    """({word of a session}, {name of an open question: can the keyboard answer it?})"""
+    words, questions = set(), {}
     try:
         entries = list(os.scandir(_dir()))
     except OSError:
-        return None
+        return words, questions
     for entry in entries:
         with contextlib.suppress(OSError, ValueError):
             age = now - entry.stat().st_mtime
             if age > 86400:
                 os.remove(entry.path)
                 continue
-            if "." in entry.name:  # a request
+            if entry.name.startswith(".") or entry.name.endswith(".answer"):
                 continue
             with open(entry.path) as f:
                 word = f.read(20)
-            if word in WORDS and age < FORGET_AFTER.get(word, done_for):
-                found.add(word)
-    return next((word for word in WORDS if word in found), None)
+            if "." not in entry.name:
+                if word in WORDS and age < FORGET_AFTER.get(word, done_for):
+                    words.add(word)
+            # If its script is gone, Claude Code has stopped it, because the question was answered on the screen.
+            elif word == "waiting" and age < REQUEST_LIFE or word == "screen" and age < FORGET_AFTER[word]:
+                questions[entry.name] = word == "waiting"
+    return words, questions
+
+
+def status(now, done_for):
+    """The most urgent word of all sessions, or None."""
+    words, questions = _look(now, done_for)
+    return "waiting" if questions else next((word for word in WORDS if word in words), None)
 
 
 def request(now):
-    """The question that yes or no can answer, or None. Not if there are several: nobody could tell which is meant."""
-    waiting = []
-    try:
-        for entry in os.scandir(_dir()):
-            if "." in entry.name[1:] and not entry.name.endswith(".answer") \
-                    and now - entry.stat().st_mtime < REQUEST_LIFE:
-                with open(entry.path) as f:
-                    if f.read(20) == "waiting":
-                        waiting.append(entry.name)
-    except (OSError, ValueError):
-        return None
-    return waiting[0] if len(waiting) == 1 else None
+    """The question that yes or no can answer, or None. It must be the only open one: nobody could tell which is
+    meant."""
+    questions = _look(now)[1]
+    name, answerable = next(iter(questions.items()), (None, False))
+    return name if answerable and len(questions) == 1 else None
 
 
 def answer(name, allow):
@@ -122,10 +142,17 @@ def still_running():
         pass
 
 
-def _is_ours(group):
+def _is_ours(hook):
+    return isinstance(hook, dict) and "claude_status.sh" in str(hook.get("command"))
+
+
+def _without_ours(group):
+    """The group without our hook, or None if nothing else is in it."""
     hooks = group.get("hooks") if isinstance(group, dict) else None
-    return isinstance(hooks, list) and any(isinstance(h, dict) and "claude_status.sh" in str(h.get("command"))
-                                           for h in hooks)
+    if not isinstance(hooks, list) or not any(map(_is_ours, hooks)):
+        return group
+    left = [hook for hook in hooks if not _is_ours(hook)]
+    return {**group, "hooks": left} if left else None
 
 
 def _read_config(path):
@@ -147,7 +174,8 @@ def _change_config(connect):
     path = os.path.realpath(config_path())
     config = _read_config(path)
     old = json.dumps(config)
-    hooks = {event: [g for g in groups if not _is_ours(g)] for event, groups in config.get("hooks", {}).items()}
+    hooks = {event: [left for group in groups if (left := _without_ours(group)) is not None]
+             for event, groups in config.get("hooks", {}).items()}
     for event, word in EVENTS.items() if connect else ():
         hook = {"type": "command", "command": f"/bin/sh {shlex.quote(script_path())} {word}",
                 "timeout": ANSWER_FOR if word == "ask" else 5}
@@ -159,7 +187,7 @@ def _change_config(connect):
         return
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        if os.path.exists(path):
+        if os.path.exists(path) and "claude_status.sh" not in old:  # a copy from before we touched it
             shutil.copy2(path, path + ".open-razer-backup")
         handle, temporary = tempfile.mkstemp(dir=os.path.dirname(path))
         with os.fdopen(handle, "w") as f:

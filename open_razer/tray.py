@@ -257,6 +257,7 @@ class RazerBatteryApp(rumps.App):
         self._observers = _observe_power(self._on_sleep, self._on_wake) + _observe_apps(self._app_changed)
         self._app_changed(_front_app())
         self._start_show()
+        rumps.events.before_quit.register(self._show.stop)
         self.update()
 
     # --- Menu ---
@@ -438,10 +439,12 @@ class RazerBatteryApp(rumps.App):
         def work():
             try:
                 with self._lights:
+                    self._show.release()
                     razer_state.apply_profile(name, razer.scan_razer_devices())
             except razer.RazerError as e:
                 logger.warning("Profile %s: %s", name, e)
                 call_on_main(notify, "Profile not fully applied", name, str(e))
+            self._show.redraw()
         threading.Thread(target=work, daemon=True).start()
 
     def _in_background(self, func, *args):

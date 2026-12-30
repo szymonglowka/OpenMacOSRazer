@@ -22,6 +22,7 @@ and a Razer BlackWidow V4 Pro; every other device relies on OpenRazer definition
 | Key colors were not restored if the keyboard did not answer at once | Colors lost until reconnected | Fixed in 1.4.0: tried again |
 | One failed attempt was reported as missing permission although the second worked | False warning | Fixed in 1.4.0 |
 | Two processes could read each other's answers | Wrong or missing values | Fixed in 1.5.0: one lock for each device |
+| A key could answer a question of Claude that was not the one shown, and shared profiles could use the reserved shortcuts (found in review before the release) | Permission given by mistake | Fixed in 1.5.0: a key answers only the single open question, and only while the keyboard shows it |
 | Profiles with macros and interrupted profile changes (found in review before the release) | Lost macros, game settings that stayed | Fixed in 1.5.0, with a test for each case |
 
 ### Security

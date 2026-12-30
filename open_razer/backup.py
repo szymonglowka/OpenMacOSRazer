@@ -72,7 +72,7 @@ def restore(data, devices) -> list:
     """Replace everything with the backup. -> names of the connected devices that were in it"""
     settings = Settings()
     for key, value in data["settings"].items():
-        if key in DEFAULTS:
+        if key in DEFAULTS and key != "claude_keys":  # that needs a change in Claude Code, see claude_code.py
             try:
                 settings.set(key, value)
             except (TypeError, ValueError):

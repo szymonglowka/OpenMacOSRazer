@@ -182,7 +182,10 @@ class Show:
         self._last = {}            # {pid: picture}
         self._borrowed = {}        # {pid: {button: function before}}
         self._not_before = {}      # {pid: time}, after an error
-        self._request = None       # (question of Claude that M1 and M2 answer, since when it is shown)
+        self._no_effect = {}       # {pid: time}, a keyboard that did not tell what it shows
+        self._request = None       # question of Claude that M1 and M2 can answer
+        self._seen = None          # (that question, since when the keyboard shows it)
+        self._stopped = False
         self._told = 0.0           # when Claude's script was told that this app runs
         self._wake = threading.Event()
 
@@ -198,7 +201,7 @@ class Show:
         places = cells(frame)
         if status:
             layers.append(claude_picture(status, frame, now))
-            if status == "waiting" and "M1" in places:
+            if status == "waiting" and self._can_borrow(device):
                 layers.append({places["M1"]: GREEN, places["M2"]: RED} if self._request else
                               {places["M1"]: (255, 255, 255)})
         if self.level is not None and self.settings.get("key_battery") == "always":
@@ -212,32 +215,36 @@ class Show:
             layers.append(lit)
         if not layers:
             return None
-        result = base_picture(self._effect(device), state.key_colors(device["pid"]), frame, now)
+        effect = self._effect(device, now)
+        if not effect:  # there would be no way back
+            return None
+        result = base_picture(effect, state.key_colors(device["pid"]), frame, now)
         for layer in layers:
             result.update(layer)
         return result
 
-    def _look_for_request(self, now, status):
-        name = claude_code.request(now) if status == "waiting" and self.front in claude_code.APPS else None
-        if name != (self._request and self._request[0]):
-            self._request = (name, now) if name else None
-
     def pressed(self, slot, now):
         """A lit macro key was pressed. -> address to open, or None"""
         key = list(MACRO_KEYS)[slot - actions.ACTION_SLOTS]
+        if self.dark():
+            return None
         if self.claude(now) == "waiting" and key in ("M1", "M2"):
-            request = self._request
-            if request and now - request[1] >= SEEN_AFTER and claude_code.request(now) == request[0] \
-                    and self.front in claude_code.APPS:
-                claude_code.answer(request[0], key == "M1")
+            question, since = self._seen or (None, now)
+            if question and now - since >= SEEN_AFTER and self.front in claude_code.APPS \
+                    and claude_code.request(now) == question:
+                claude_code.answer(question, key == "M1")
                 return None
-            return claude_code.NEEDS_INPUT if key == "M1" and not request else None
+            return claude_code.NEEDS_INPUT if key == "M1" and not self._request else None
         return next((s["open"] for s in self.signals if s["key"] == key and s["open"]), None)
+
+    @staticmethod
+    def _can_borrow(device) -> bool:
+        layout = onboard.layout(device)
+        return layout is not None and WHEEL_UP in layout["factory"]
 
     def functions(self, device, status) -> dict:
         """{button: function} to borrow right now"""
-        layout = onboard.layout(device)
-        if not layout or WHEEL_UP not in layout["factory"]:
+        if not self._can_borrow(device):
             return {}
         result = {MACRO_KEYS[signal["key"]]: actions.slot_function(signal_slot(signal["key"]))
                   for signal in self.signals if signal["open"] and signal["key"] in MACRO_KEYS}
@@ -250,13 +257,18 @@ class Show:
         return result
 
     # Lights
-    def _effect(self, device):
+    def _effect(self, device, now):
         """What the user chose; remembered, because from now on the keyboard only reports our picture."""
         pid = device["pid"]
         saved = state.saved_effect(pid, "all")
         if pid not in self._effects:
-            effect = state.current_effect(device, "all") or {}
-            if effect and effect != saved and effect.get("effect") != "custom":
+            if now < self._no_effect.get(pid, 0):
+                return {}
+            effect = state.current_effect(device, "all")
+            if not effect or effect.get("effect") == "custom" and not state.key_colors(pid):  # of another app
+                self._no_effect[pid] = now + PAUSE_AFTER_ERROR
+                return {}
+            if effect != saved and effect.get("effect") != "custom":
                 state.remember_effect(pid, "all", effect)
             self._effects[pid] = effect
         elif saved:
@@ -268,7 +280,7 @@ class Show:
         picture = self.picture(device, now, status)
         if picture is None:
             if pid in self._effects:
-                self._own_lights(device, self._effect(device))
+                self._own_lights(device, self._effect(device, now))
                 del self._effects[pid]
                 self._last.pop(pid, None)
         elif picture != self._last.get(pid):
@@ -286,19 +298,26 @@ class Show:
     def _borrow(self, device, status):
         wanted, before = self.functions(device, status), self._borrowed.setdefault(device["pid"], {})
         for button in [b for b in before if b not in wanted]:
-            onboard.use(device, button, before[button])
+            self._give_back(device, button, before[button])
             del before[button]
         for button, function in wanted.items():
             if button not in before:
                 before[button] = onboard.read(device, button, onboard.LIVE)
             onboard.use(device, button, function)
 
+    @staticmethod
+    def _give_back(device, button, function):
+        if state.is_switched():
+            onboard.use(device, button, function)
+        else:  # the stored function may be newer than the one from before
+            onboard.end_use(device, [button])
+
     def release(self):
         """Give all functions back, before a profile changes them. The caller holds the lock."""
         for pid, before in self._borrowed.items():
             for button, function in list(before.items()):
                 try:
-                    onboard.use(self.devices[pid], button, function)
+                    self._give_back(self.devices[pid], button, function)
                     del before[button]
                 except (KeyError, RazerError) as e:
                     logger.warning("Button %#x is not back yet: %s", button, e)
@@ -309,7 +328,7 @@ class Show:
         with self.lock:
             self.devices = {d["pid"]: d for d in keyboards(devices)}
             for pid in new:
-                for known in (self._effects, self._last, self._borrowed, self._not_before):
+                for known in (self._effects, self._last, self._borrowed, self._not_before, self._no_effect):
                     known.pop(pid, None)
                 if pid in self.devices:
                     self._recover(self.devices[pid])
@@ -320,8 +339,7 @@ class Show:
             effect, saved = razer.get_effect(device, "all") or {}, state.saved_effect(device["pid"], "all")
             if effect.get("effect") == "custom" and saved and saved.get("effect") != "custom":
                 self._own_lights(device, saved)
-            layout = onboard.layout(device)
-            if layout and WHEEL_UP in layout["factory"] and not state.is_switched():
+            if self._can_borrow(device):  # the menu bar app uses the profile of an app again after this
                 onboard.end_use(device, [WHEEL_UP, WHEEL_DOWN, *MACRO_KEYS.values()])
         except RazerError as e:
             logger.info("%s: %s", device["name"], e)
@@ -343,24 +361,33 @@ class Show:
         if self.settings.get("claude_keys") != "off" and self.devices and not 0 <= now - self._told < 20:
             claude_code.still_running()
             self._told = now
-        self._look_for_request(now, status)
+        self._request = claude_code.request(now) \
+            if status == "waiting" and not dark and self.front in claude_code.APPS else None
+        shown, started = False, time.monotonic()
         with self.lock:
+            if self._stopped:
+                return 1
             for pid, device in list(self.devices.items()):
                 if now < self._not_before.get(pid, 0):
                     continue
                 try:
-                    self._borrow(device, status)
+                    self._borrow(device, None if dark else status)
                     if not dark:
                         self._draw(device, now, status)
+                        shown = shown or self._can_borrow(device) and device["pid"] in self._last
                 except RazerError as e:
                     logger.info("%s: %s", device["name"], e)
                     self._not_before[pid] = now + PAUSE_AFTER_ERROR
+        if not self._request or not shown:
+            self._seen = None
+        elif not self._seen or self._seen[0] != self._request:
+            self._seen = (self._request, now + time.monotonic() - started)
         if dark or not self._effects:
             return 1
         return 0.3 if status else 0.5 if self.countdown else 1
 
     def run(self):
-        while True:
+        while not self._stopped:
             try:
                 delay = self.step(time.time())
             except Exception:
@@ -369,12 +396,27 @@ class Show:
             self._wake.wait(delay)
             self._wake.clear()
 
+    def stop(self, timeout=3):
+        """The app quits: give back the lights and the functions."""
+        self._stopped = True
+        if not self.lock.acquire(timeout=timeout):
+            logger.warning("The keyboard is busy, its lights come back with the next start")
+            return
+        try:
+            self.release()
+            for pid in self._effects.keys() & self.devices.keys():
+                self._own_lights(self.devices[pid], self._effects[pid])
+        except RazerError as e:
+            logger.info("The lights are not back: %s", e)
+        finally:
+            self.lock.release()
+
     def flash(self, times=3, pause=0.35):
         """Blink red: the mouse needs charging."""
         with self.lock:
             for device in list(self.devices.values()):
                 try:
-                    if self.dark() or not self._effect(device):
+                    if self.dark() or not self._effect(device, time.time()):
                         continue  # there would be no way back
                     for color in (RED, OFF) * times:
                         razer.set_key_colors(device, everywhere(device["spec"]["frame"], color))
