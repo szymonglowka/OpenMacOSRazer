@@ -16,7 +16,7 @@ setup(
         "iconfile": "resources/AppIcon.icns",
         "includes": ["hid"],  # loaded through importlib, so py2app cannot see it
         "packages": ["rumps"],
-        "excludes": ["PyQt6", "tkinter", "pytest"],
+        "excludes": ["PyQt6", "tkinter", "pytest", "setuptools"],
         "plist": {
             "CFBundleIdentifier": "com.forest.razer-battery-tray",
             "CFBundleShortVersionString": VERSION,

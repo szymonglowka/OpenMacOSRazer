@@ -25,7 +25,7 @@ and a Razer BlackWidow V4 Pro; every other device relies on OpenRazer definition
 | Settings file values were only partly validated | Fixed: type and range checks, defaults on error |
 | Logs grew without limit | Fixed: 1 MB, two backups |
 | The app is signed ad hoc, not notarized | Open: needs a paid Apple Developer account |
-| Dependencies are not pinned by hash | Open: worth adding when releases are published |
+| Dependencies are not pinned by hash | Open: worth adding for release builds |
 
 The apps make no network requests, need no administrator rights, and never read keystrokes. Input Monitoring is a
 macOS requirement for opening HID devices.
@@ -53,7 +53,7 @@ macOS requirement for opening HID devices.
 
 **Next**
 
-1. As a user, I want a downloadable, notarized app, so that I do not need Python or a terminal.
+1. As a user, I want a notarized app that includes the settings window, so that I do not need Python or a terminal.
    *Done when the app opens with a double-click on a clean Mac.*
 2. As an owner of an untested device, I want to report what works, so that the device list becomes trustworthy.
    *Done when reports from the issue form turn into a "verified" mark.*

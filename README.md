@@ -21,7 +21,21 @@ Battery level in the menu bar, plus lighting, DPI and polling rate in one small 
 
 ## Get started
 
-You need a Mac and Python 3.10 or newer.
+### Download the battery app
+
+For Macs with Apple silicon (M1 or newer), no Python needed:
+
+1. Download the zip from the [latest release](https://github.com/szymonglowka/OpenMacOSRazer/releases/latest) and unpack it.
+2. Drag **Razer Battery.app** to `/Applications` and open it.
+3. The app is not notarized by Apple, so macOS blocks it the first time. Go to
+   **System Settings > Privacy & Security**, scroll down and click **Open Anyway**.
+
+To start it with your Mac, choose **Settings > Launch at Login** in its menu.
+
+### Run from source
+
+This gives you both the battery app and the settings window for lighting, DPI and polling rate.
+You need Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/szymonglowka/OpenMacOSRazer.git
@@ -43,19 +57,18 @@ If macOS asks, allow **Input Monitoring** for your terminal in **System Settings
 You do not need to remove Razer's drivers.
 
 <details>
-<summary><b>Build a standalone battery app</b></summary>
+<summary><b>Build the battery app yourself</b></summary>
 
 <br>
 
-There is no ready-made download yet, but you can build the app yourself with Python from
+You need Python from
 [python.org](https://www.python.org/downloads/macos/) or [Homebrew](https://brew.sh):
 
 ```bash
 ./scripts/build-release.sh
 ```
 
-Drag **Razer Battery.app** from `dist` to `/Applications`. To start it with your Mac, choose
-**Settings > Launch at Login** in its menu.
+The app is in the `dist` folder.
 
 </details>
 
@@ -166,7 +179,7 @@ python3 scripts/sync_openrazer.py path/to/openrazer
 
 ## Roadmap
 
-- Ready-to-download app
+- Notarized app that opens without a warning, with the settings window included
 - Per-key lighting on keyboards
 - Key remapping and macros
 

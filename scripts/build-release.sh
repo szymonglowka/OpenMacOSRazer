@@ -1,12 +1,12 @@
 #!/bin/bash
-# Builds dist/Razer-Battery-v<version>-macOS.zip from a clean virtual environment.
+# Builds dist/Razer-Battery-v<version>-macOS-<architecture>.zip from a clean virtual environment.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 PYTHON="${PYTHON:-python3}"
 VERSION="$(sed -n 's/^VERSION = "\(.*\)"/\1/p' setup.py)"
 APP="dist/Razer Battery.app"
-ZIP="dist/Razer-Battery-v${VERSION}-macOS.zip"
+ZIP="dist/Razer-Battery-v${VERSION}-macOS-$(uname -m).zip"
 VENV="build/venv"
 
 # py2app copies the interpreter from a framework build (python.org or Homebrew)
