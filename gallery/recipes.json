@@ -1,0 +1,15 @@
+{"recipes": [
+ {"name": "Night", "author": "Open Razer", "description": "Dim red light that is easy on the eyes in the dark.",
+  "effect": "static", "color": "#ff1400", "brightness": 15},
+ {"name": "WASD", "author": "Open Razer", "description": "For shooters: low DPI, movement keys in green, the rest dark blue.",
+  "dpi": 800, "brightness": 100, "effect": "keys", "color": "#000a28",
+  "keys": [{"key": "W", "color": "#b8ff3d"}, {"key": "A", "color": "#b8ff3d"}, {"key": "S", "color": "#b8ff3d"},
+           {"key": "D", "color": "#b8ff3d"}, {"key": "R", "color": "#ff6e00"}, {"key": "E", "color": "#ff6e00"},
+           {"key": "Shift", "color": "#ff6e00"}, {"key": "Ctrl", "color": "#ff6e00"}]},
+ {"name": "Browser", "author": "Open Razer", "description": "Side buttons of the mouse switch tabs, M1 opens a new one, M2 brings back the last closed one.",
+  "buttons": [{"button": "Back button", "shortcut": "⌃⇧Tab"}, {"button": "Forward button", "shortcut": "⌃Tab"},
+              {"button": "M1 key", "shortcut": "⌘T"}, {"button": "M2 key", "shortcut": "⇧⌘T"}]},
+ {"name": "Editing", "author": "Open Razer", "description": "Copy and paste on the side buttons, undo and redo on M1 and M2.",
+  "buttons": [{"button": "Back button", "shortcut": "⌘C"}, {"button": "Forward button", "shortcut": "⌘V"},
+              {"button": "M1 key", "shortcut": "⌘Z"}, {"button": "M2 key", "shortcut": "⇧⌘Z"}]}
+]}

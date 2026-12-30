@@ -20,6 +20,8 @@ DEFAULTS = {
     "lights_off_idle": 10,           # minutes without mouse or keyboard input, 0 = never
     "display_mode": "icon_percent",  # icon_percent | percent_only | icon_only
     "key_battery": "off",            # battery of the mouse on the keyboard: off | low | always
+    "claude_keys": "off",            # Claude Code on the keyboard: off | asks | all
+    "meetings": False,               # count down to meetings on the keys 1 to 0
     "dpi_popup": True,
     "check_updates": False,          # the only setting that makes the app use the network
 }
@@ -36,11 +38,14 @@ SETTING_TYPES = {
     "lights_off_idle": int,
     "display_mode": str,
     "key_battery": str,
+    "claude_keys": str,
+    "meetings": bool,
     "dpi_popup": bool,
     "check_updates": bool,
 }
 
-VALID = {"display_mode": {"icon_percent", "percent_only", "icon_only"}, "key_battery": set(KEY_BATTERY_CHOICES)}
+VALID = {"display_mode": {"icon_percent", "percent_only", "icon_only"}, "key_battery": set(KEY_BATTERY_CHOICES),
+         "claude_keys": {"off", "asks", "all"}}
 RANGES = {"lights_off_idle": (0, 240), "poll_interval": (60, 3600), "low_battery_threshold": (1, 100)}
 
 

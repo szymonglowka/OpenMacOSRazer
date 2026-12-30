@@ -8,10 +8,17 @@
 - A second function for every button: with Hypershift held on the mouse, with Fn held on the keyboard.
 - Buttons that open an app, run a shortcut or paste a text on this Mac.
 - Mouse battery on the keyboard: always on the F keys, or as red blinking when it is low.
+- Claude Code on the keyboard: blue while it works, green when it is done, red when it asks for permission. M1 says yes,
+  M2 says no. Works with the desktop app and in a terminal.
+- A timer and a countdown to your next meeting on the keys 1 to 0.
+- The volume wheel can switch tabs, zoom, undo and more, different in each app.
+- Create a profile from a description, with the Claude app.
+- Gallery of profiles on GitHub, and a form to share your own.
+- Other programs can light a key and let it open a web page, see docs/SIGNALS.md.
 - The new DPI appears on the screen when you press the DPI button.
 - Macro library: save macros by name, use them on any key, keep them in a file. Steps can be moved and pauses changed.
 - Backup of all settings, profiles, colors, macros and buttons in one file.
-- Optional check for new versions. It is off by default, and otherwise the app does not use the network.
+- Optional check for new versions, off by default. The app uses the network only for this and for the gallery.
 
 ### Changed
 - Reading all keys of a keyboard takes 1.5 seconds instead of 13.

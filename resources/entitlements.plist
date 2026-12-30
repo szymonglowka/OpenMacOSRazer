@@ -5,5 +5,8 @@
 	<!-- pyobjc creates callbacks at run time -->
 	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
 	<true/>
+	<!-- countdown to meetings -->
+	<key>com.apple.security.personal-information.calendars</key>
+	<true/>
 </dict>
 </plist>

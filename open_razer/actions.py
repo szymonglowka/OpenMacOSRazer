@@ -31,7 +31,7 @@ def _modifiers(signs):
     return sum(onboard.MODIFIERS[sign] for sign in signs)
 
 
-def _function(slot) -> bytes:
+def slot_function(slot) -> bytes:
     signs, name = SLOTS[slot]
     return onboard.key(onboard.USAGES[name], _modifiers(signs))
 
@@ -112,7 +112,7 @@ def assign(device, button, action):
     if action["kind"] == "text" and onboard.layout(device)["macros"]:
         onboard.assign_macro(device, button, _paste_steps(slot))
     else:
-        onboard.assign(device, button, _function(slot))
+        onboard.assign(device, button, slot_function(slot))
     _remember(slot, action, device, button, onboard.read(device, button))
 
 
@@ -161,8 +161,8 @@ def restore(device, buttons, temporary=False) -> list:
             continue
         else:
             slot = _slot(device, button, borrowed=True)
-            _remember(slot, action, device, button, _function(slot), borrowed=True)
-            onboard.use(device, button, _function(slot))
+            _remember(slot, action, device, button, slot_function(slot), borrowed=True)
+            onboard.use(device, button, slot_function(slot))
         changed.append(button)
     if not temporary:
         with state._change() as data:  # the other buttons have no action any more

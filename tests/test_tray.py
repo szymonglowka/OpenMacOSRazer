@@ -25,6 +25,7 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setattr(tray, "call_later", lambda seconds, func, *args: func(*args))
     monkeypatch.setattr(tray, "Watcher", lambda changed: SimpleNamespace(watch=lambda devices: None))
     monkeypatch.setattr(tray.actions, "HotKeys", lambda pressed: SimpleNamespace(register=lambda slots: None))
+    monkeypatch.setattr(tray.RazerBatteryApp, "_start_show", lambda self: None)
     monkeypatch.setattr(tray, "LAUNCH_AGENT_PATH", str(tmp_path / "agents" / "agent.plist"))
     monkeypatch.setattr(tray.RazerBatteryApp, "update", lambda self, _=None: True)
     app = tray.RazerBatteryApp()
@@ -334,27 +335,49 @@ def test_deleted_profile_is_ignored(app, monkeypatch, mouse):
     assert app._used_profile is None
 
 
-def test_battery_on_the_keyboard(app, monkeypatch, bus, keyboard):
-    now(app, monkeypatch)
-    razer_state.remember_effect(keyboard["pid"], "all", {"effect": "static", "color": [0, 0, 9]})
+def test_battery_on_the_keyboard(app, keyboard):
+    app._show.connected([keyboard], [keyboard["pid"]])
     app._set_key_battery("always")
     app._apply([ok(35)])
-    assert app._keyboard_shows == {keyboard["pid"]}
-    app._set_key_battery("off")
-    assert not app._keyboard_shows and razer.get_effect(keyboard, "all")["effect"] == "static"
+    app._show.step(0)
+    assert app._show._last[keyboard["pid"]][0, 3] == (184, 255, 61)
 
 
 def test_keyboard_flashes_once_when_low(app, monkeypatch):
-    now(app, monkeypatch)
     flashes = []
-    monkeypatch.setattr(app, "_flash_keyboards", lambda: flashes.append(1))
+    monkeypatch.setattr(app._show, "flash", lambda: flashes.append(1))
     app._apply([ok(15)])
-    assert not flashes  # off by default
     app._apply([ok(50)])
     app.settings.set("key_battery", "low")
     app._apply([ok(15)])
     app._apply([ok(14)])
+    time.sleep(0.05)
     assert flashes == [1]
+
+
+def test_timer(app, monkeypatch):
+    later = []
+    monkeypatch.setattr(tray, "call_later", lambda seconds, func, *args: later.append((seconds, func, args)))
+    app._start_timer(25)
+    app._start_timer(5)
+    assert [seconds for seconds, *_ in later] == [1500, 300]
+    first, second = later
+    first[1](*first[2])  # replaced by the second one
+    assert not app.notes and app._show.countdown
+    second[1](*second[2])
+    assert len(app.notes) == 1 and app._timer_ends is None
+
+
+def test_meetings_only_if_allowed(app, monkeypatch):
+    monkeypatch.setattr(tray.meetings, "ask", lambda answered: answered(False))
+    monkeypatch.setattr(tray, "call_on_main", lambda func, *args: func(*args))
+    app._toggle_meetings()
+    assert not app.settings.get("meetings") and "calendars" in app.notes[0][1]
+    monkeypatch.setattr(tray.meetings, "ask", lambda answered: answered(True))
+    monkeypatch.setattr(tray.meetings, "next_start", lambda now: now + 100)
+    app._toggle_meetings()
+    app._look_for_meetings()
+    assert app.settings.get("meetings") and app._show.countdown
 
 
 def test_no_network_unless_asked(app, monkeypatch):

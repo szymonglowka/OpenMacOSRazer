@@ -1,13 +1,17 @@
 """Hypershift, app profiles, Mac actions, the battery on the keyboard, backups and updates."""
 
 import json
+import os
 import subprocess
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
 
-from open_razer import actions, backup, dpi_popup, key_battery, onboard, settings, state, updates
+from open_razer import actions, backup, claude_code, dpi_popup, keyboard_show, onboard, recipes, settings, state
 from open_razer import hardware as razer
+from open_razer import updates
 
 BACK, FORWARD, M1 = 0x04, 0x05, 0xA0
 A, B = onboard.USAGES["A"], onboard.USAGES["B"]
@@ -197,29 +201,258 @@ def test_dpi_report(report, dpi):
     assert dpi_popup.parse(report, 18000) == dpi
 
 
-# --- Battery on the keyboard ---
+# --- The keyboard show ---
 
-def test_battery_keys(keyboard):
-    colors = key_battery.with_battery({(0, 0): (1, 1, 1)}, keyboard["spec"]["frame"], 50)
-    lit = [cell for cell, color in colors.items() if color == key_battery.color_of(50)]
-    assert len(lit) == 6 and colors[0, 0] == (1, 1, 1) and lit[0] == (0, 3)
+BLUE_KEYS = {"effect": "static", "color": [0, 0, 9]}
+F1, NUMBER_1, KEY_M1 = (0, 3), (1, 2), (1, 0)
 
 
-def test_battery_does_not_replace_an_animation(bus, keyboard):
-    state.remember_effect(keyboard["pid"], "all", {"effect": "spectrum"})
-    bus.sent.clear()
-    assert not key_battery.show(keyboard, 50) and all(report[7] >= 0x80 for _, report in bus.sent)
-    state.remember_effect(keyboard["pid"], "all", {"effect": "static", "color": [0, 0, 9]})
-    assert key_battery.show(keyboard, 50)
-    key_battery.hide(keyboard)
+@pytest.fixture
+def show(keyboard):
+    show = keyboard_show.Show(settings.Settings(), threading.Lock())
+    show.connected([keyboard], [keyboard["pid"]])
+    return show
+
+
+def test_battery_on_the_function_keys(show, bus, keyboard):
+    """Also if the user never chose an effect in this app."""
+    razer.set_effect(keyboard, "all", "static", (0, 0, 9))
+    show.settings.set("key_battery", "always")
+    show.level = 50
+    for now in (0, 1):
+        show.step(now)
+        picture = show._last[keyboard["pid"]]
+        assert picture[F1] == keyboard_show.LIME and picture[0, 14] == (0, 0, 0) and picture[3, 5] == (0, 0, 9)
+        show.redraw()
+    assert razer.get_effect(keyboard, "all") == {"effect": "custom"}
+    show.settings.set("key_battery", "off")
+    show.step(2)
     assert razer.get_effect(keyboard, "all")["effect"] == "static"
 
 
-def test_flash_brings_the_effect_back(monkeypatch, keyboard):
-    monkeypatch.setattr(key_battery, "time", SimpleNamespace(sleep=lambda _: None))
+def test_nothing_to_show_writes_nothing(show, bus):
+    bus.sent.clear()
+    show.step(0)
+    assert not bus.sent
+
+
+def test_lights_stay_off(show, bus):
+    show.countdown, show.dark = (0, 100), lambda: True
+    bus.sent.clear()
+    show.step(1)
+    assert not bus.sent
+
+
+def test_countdown(show, keyboard):
+    state.remember_effect(keyboard["pid"], "all", BLUE_KEYS)
+    show.countdown = (0, 1000)
+    show.step(1)
+    assert show._last[keyboard["pid"]][NUMBER_1] == keyboard_show.LIME
+    show.step(500)
+    picture = show._last[keyboard["pid"]]
+    assert picture[1, 6] == keyboard_show.LIME and picture[1, 7] == keyboard_show.OFF
+    show.step(990.6)
+    assert show._last[keyboard["pid"]][NUMBER_1] == keyboard_show.RED
+    show.step(1001)
+    assert not show._last and razer.get_effect(keyboard, "all")["effect"] == "static"
+
+
+def test_flash_brings_the_effect_back(monkeypatch, show, keyboard):
+    monkeypatch.setattr(keyboard_show.time, "sleep", lambda _: None)
     razer.set_effect(keyboard, "all", "spectrum")
-    key_battery.flash(keyboard)
+    show.flash()
+    show.step(0)
     assert razer.get_effect(keyboard, "all")["effect"] == "spectrum"
+
+
+def test_lights_after_a_crash(show, keyboard):
+    state.remember_effect(keyboard["pid"], "all", BLUE_KEYS)
+    show.countdown = (0, 1000)
+    show.step(1)
+    new = keyboard_show.Show(settings.Settings(), threading.Lock())
+    new.connected([keyboard], [keyboard["pid"]])
+    assert razer.get_effect(keyboard, "all")["effect"] == "static"
+
+
+def signal(name="a", **data):
+    os.makedirs(keyboard_show.signals_dir(), exist_ok=True)
+    with open(os.path.join(keyboard_show.signals_dir(), name + ".json"), "w") as f:
+        json.dump(data, f)
+
+
+def test_signal_lights_a_key_that_opens_a_page(show, keyboard):
+    now = time.time()
+    signal(key="M1", color="#ff0000", open="https://example.com/1")
+    show.step(now)
+    assert show._last[keyboard["pid"]][KEY_M1] == (255, 0, 0)
+    assert onboard.read(keyboard, M1, onboard.LIVE) == actions.slot_function(27)
+    assert onboard.read(keyboard, M1) == onboard.factory(keyboard, M1)
+    show.step(now + keyboard_show.SIGNAL_LIFE + 5)  # nobody renews it
+    assert onboard.read(keyboard, M1, onboard.LIVE) == onboard.factory(keyboard, M1) and not show._last
+
+
+@pytest.mark.parametrize("data", [{}, {"key": 1, "color": "#fff000"}, {"key": "M1", "color": "red"},
+                                  {"key": "M1", "color": "#ffff"}, {"key": "M1", "color": 5}])
+def test_damaged_signals_are_ignored(data):
+    signal(**data)
+    assert keyboard_show.read_signals(time.time()) == []
+
+
+def test_signal_opens_only_web_pages():
+    signal(key="M1", color="#ff0000", open="file:///Applications/Calculator.app")
+    assert keyboard_show.read_signals(time.time())[0]["open"] == ""
+
+
+def test_every_wheel_function_exists(keyboard):
+    for _, functions in keyboard_show.WHEELS.values():
+        for name, signs in functions or ():
+            assert keyboard_show.shortcut(name, signs)
+
+
+def test_wheel_follows_the_app(show, keyboard):
+    state.set_app_rules({"x.browser": {"name": "Browser", "profile": "", "wheel": "tabs"}})
+    show.front = "x.browser"
+    show.step(0)
+    assert onboard.describe(onboard.read(keyboard, 0xCC, onboard.LIVE)) == "⌃Tab"
+    assert onboard.read(keyboard, 0xCC) == onboard.factory(keyboard, 0xCC)
+    show.front = "x.other"
+    show.step(1)
+    assert onboard.read(keyboard, 0xCC, onboard.LIVE) == onboard.factory(keyboard, 0xCC)
+
+
+# --- Claude Code ---
+
+@pytest.fixture
+def claude(monkeypatch, tmp_path):
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude config"))
+    os.makedirs(tmp_path / "claude config")
+    return tmp_path / "claude config" / "settings.json"
+
+
+def run_hook(event, session="abc-1", **data):
+    config = json.load(open(claude_code.config_path()))
+    command = config["hooks"][event][-1]["hooks"][0]["command"]
+    subprocess.run(["/bin/sh", "-c", command], check=True,
+                   input=json.dumps({"session_id": session, "prompt": 'a "session_id":"fake" b', **data}).encode())
+
+
+def test_claude_hooks_keep_everything_else(claude):
+    other = {"hooks": [{"type": "command", "command": "mine"}]}
+    config = {"model": "x", "hooks": {"Stop": [other], "PreToolUse": [other]}, "ł": 1}
+    claude.write_text(json.dumps(config))
+    claude_code.connect()
+    claude_code.connect()  # nothing twice
+    connected = json.loads(claude.read_text())
+    assert connected["hooks"]["Stop"][0] == other and len(connected["hooks"]["Stop"]) == 2
+    claude_code.disconnect()
+    assert json.loads(claude.read_text()) == config
+
+
+@pytest.mark.parametrize("text", ["{broken", "[]", '{"hooks": []}', '{"hooks": {"Stop": 5}}'])
+def test_damaged_claude_settings_are_not_touched(claude, text):
+    claude.write_text(text)
+    with pytest.raises(razer.RazerError):
+        claude_code.connect()
+    assert claude.read_text() == text
+
+
+def test_claude_status_from_real_hooks(claude):
+    claude_code.connect()
+    run_hook("UserPromptSubmit")
+    now = time.time()
+    assert claude_code.status(now, 3) == "working"
+    run_hook("PermissionRequest", session="other")
+    assert claude_code.status(now, 3) == "waiting"
+    run_hook("SessionEnd", session="other")
+    run_hook("Stop")
+    assert claude_code.status(time.time(), 3) == "done" and claude_code.status(time.time() + 5, 3) is None
+
+
+def ask(session="abc-1", tool="Bash"):
+    """Claude Code asks for permission; the script runs until it is answered."""
+    config = json.load(open(claude_code.config_path()))
+    command = config["hooks"]["PermissionRequest"][-1]["hooks"][0]["command"]
+    process = subprocess.Popen(["/bin/sh", "-c", command], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    process.stdin.write(json.dumps({"session_id": session, "tool_name": tool, "tool_input": {"command": "ls"}}))
+    process.stdin.close()
+    return process
+
+
+def wait_for(condition):
+    end = time.time() + 5
+    while not condition() and time.time() < end:
+        time.sleep(0.02)
+    return condition()
+
+
+@pytest.fixture
+def asking(claude, show):
+    claude_code.connect()
+    show.settings.set("claude_keys", "asks")
+    show.front = "com.anthropic.claudefordesktop"
+    show.step(time.time())  # tells the script that somebody can answer
+    processes = []
+
+    def start(**options):
+        processes.append(ask(**options))
+        return processes[-1]
+    yield start
+    for process in processes:
+        process.kill()
+        process.wait()
+
+
+@pytest.mark.parametrize("slot,behavior", [(27, "allow"), (28, "deny")])
+def test_answer_claude_from_the_keyboard(asking, show, keyboard, slot, behavior):
+    process = asking()
+    assert wait_for(lambda: claude_code.request(time.time()))
+    now = time.time()
+    show.step(now)
+    assert show._last[keyboard["pid"]][KEY_M1] == keyboard_show.GREEN
+    assert onboard.read(keyboard, M1, onboard.LIVE) == actions.slot_function(27)
+    assert show.pressed(slot, now + 0.1) is None  # too quick, nobody can have read the question
+    assert process.poll() is None
+    assert show.pressed(slot, now + 1) is None
+    output = json.loads(process.stdout.read())["hookSpecificOutput"]
+    assert output["hookEventName"] == "PermissionRequest" and output["decision"]["behavior"] == behavior
+    show.step(time.time())
+    assert onboard.read(keyboard, M1, onboard.LIVE) == onboard.factory(keyboard, M1) and not show._last
+
+
+def test_answer_on_the_screen_ends_the_wait(asking):
+    process = asking()
+    assert wait_for(lambda: claude_code.request(time.time()))
+    run_hook("PostToolUse")
+    assert process.wait(5) == 0 and process.stdout.read() == ""
+
+
+def test_no_answer_if_it_is_not_clear_which(asking, show, keyboard):
+    asking()
+    asking(session="other")
+    assert wait_for(lambda: len([n for n in os.listdir(claude_code._dir()) if n.endswith(".answer")]) == 2)
+    time.sleep(0.1)
+    show.step(time.time())
+    assert show.pressed(27, time.time() + 1) == claude_code.NEEDS_INPUT and show.pressed(28, time.time() + 1) is None
+
+
+def test_no_answer_while_another_app_is_in_front(asking, show):
+    process = asking()
+    assert wait_for(lambda: claude_code.request(time.time()))
+    show.front = "x.game"
+    show.step(time.time())
+    assert show.pressed(27, time.time() + 1) == claude_code.NEEDS_INPUT  # shows the question instead
+    assert process.poll() is None
+
+
+def test_questions_with_choices_are_left_to_the_screen(asking):
+    process = asking(tool="AskUserQuestion")
+    assert process.wait(5) == 0 and process.stdout.read() == "" and claude_code.status(time.time(), 3) == "waiting"
+
+
+def test_claude_does_not_wait_without_the_app(claude):
+    claude_code.connect()
+    process = ask()
+    assert process.wait(5) == 0 and process.stdout.read() == ""
 
 
 # --- Library, backup, updates ---
@@ -294,9 +527,10 @@ def test_from_one_app_to_another(mouse, keyboard):
     assert not state.is_switched()
 
 
-def test_profile_saved_while_the_keys_show_the_battery(keyboard):
-    state.remember_effect(keyboard["pid"], "all", {"effect": "static", "color": [0, 0, 9]})
-    key_battery.show(keyboard, 50)
+def test_profile_saved_while_the_keys_show_the_battery(show, keyboard):
+    state.remember_effect(keyboard["pid"], "all", BLUE_KEYS)
+    show.countdown = (0, 100)
+    show.step(1)
     assert state.capture(keyboard)["zones"]["all"]["effect"]["effect"] == "static"
 
 
@@ -448,3 +682,83 @@ def test_app_profiles_do_not_store_the_dpi(bus, mouse):
     state.use_app_profile("Game", [mouse])
     state.end_app_profile([mouse])
     assert [r[8] for _, r in bus.sent if r[6] == 0x04 and r[7] == 0x05] == [0, 0]
+
+
+# --- Recipes ---
+
+def test_gallery_file_is_valid():
+    with open("gallery/recipes.json") as f:
+        text = f.read()
+    found = recipes.parse_gallery(text)
+    assert len(found) == len(json.loads(text)["recipes"]) and all(r["author"] and recipes.lines(r) for r in found)
+    keys = keyboard_show.cells({"rows": 8, "cols": 23})
+    assert all(k["key"] in keys for r in found for k in r["keys"])
+
+
+@pytest.mark.parametrize("change", [
+    {"name": ""}, {"name": 5}, {"dpi": "800"}, {"dpi": 1}, {"brightness": True}, {"effect": "explode"},
+    {"color": "red"}, {"keys": [{"key": "W"}]}, {"keys": 5}, {"buttons": [{"button": "Nose", "shortcut": "A"}]},
+    {"buttons": [{"button": "Fn key", "shortcut": "A"}]}, {"buttons": [{"button": "M1 key", "shortcut": "⌘Fire"}]},
+    {"macro": []}, {"description": "x" * 400}])
+def test_wrong_recipes_are_refused(change):
+    with pytest.raises(razer.RazerError):
+        recipes.check({"name": "X", **change})
+
+
+def test_recipe_keeps_what_it_does_not_mention(mouse, keyboard):
+    onboard.assign(mouse, BACK, onboard.key(B))
+    recipe = recipes.check({"name": "X", "buttons": [{"button": "forward button", "shortcut": "⇧⌘Z"}]})
+    profile = recipes.to_profile(recipe, [mouse, keyboard])
+    assert profile["00B9"]["dpi"] == razer.get_dpi(mouse)
+    state.add_profile("X", profile)
+    state.apply_profile("X", [mouse, keyboard])
+    assert onboard.describe(onboard.read(mouse, FORWARD)) == "⇧⌘Z" and onboard.read(mouse, BACK) == onboard.key(B)
+
+
+def test_shared_recipe_has_no_macros_or_actions(mouse, keyboard):
+    onboard.assign(mouse, FORWARD, onboard.key(A, onboard.MODIFIERS["⌘"]))
+    actions.assign(mouse, BACK, {"kind": "text", "value": "my address", "name": "secret"})
+    onboard.assign_macro(keyboard, M1, STEPS)
+    recipe = recipes.from_devices("Mine", "", [mouse, keyboard])
+    assert recipe["buttons"] == [{"button": "Forward button", "shortcut": "⌘A"}]
+    url = recipes.share_url(recipe)
+    assert url.startswith("https://github.com/") and "secret" not in url and "address" not in url
+
+
+@pytest.mark.parametrize("output,message", [
+    ("", "did not answer"), ('{"is_error": true}', "other words"),
+    ('{"is_error": true, "result": "Failed to authenticate"}', "signed out"),
+    ('{"structured_output": {"name": 1}}', "cannot be used")])
+def test_claude_problems_are_explained(monkeypatch, mouse, output, message):
+    monkeypatch.setattr(recipes, "claude_path", lambda: "/x/claude")
+    monkeypatch.setattr(recipes.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=output))
+    with pytest.raises(razer.RazerError, match=message):
+        recipes.ask_claude("x", [mouse])
+
+
+def test_profile_through_the_desktop_app(mouse, keyboard):
+    url = recipes.claude_url("czerwony & cichy", [mouse, keyboard])
+    assert url.startswith("claude://claude.ai/new?q=You%20turn") and url.endswith("czerwony%20%26%20cichy")
+    answer = 'Here it is:\n```json\n{"name": "Calm", "description": "", "dpi": 900}\n```'
+    assert recipes.from_answer(answer)["dpi"] == 900
+    with pytest.raises(razer.RazerError, match="too long"):
+        recipes.claude_url("x" * 14000, [mouse])
+
+
+@pytest.mark.parametrize("text", ["", "no profile", "} {", '{"name": "x", "run": 1}'])
+def test_wrong_copied_text(text):
+    with pytest.raises(razer.RazerError):
+        recipes.from_answer(text)
+
+
+def test_claude_gets_no_tools(monkeypatch, mouse):
+    calls = []
+
+    def run(command, **options):
+        calls.append((command, options))
+        return SimpleNamespace(stdout='{"structured_output": {"name": "Calm", "description": "", "dpi": 900}}')
+    monkeypatch.setattr(recipes, "claude_path", lambda: "/x/claude")
+    monkeypatch.setattr(recipes.subprocess, "run", run)
+    assert recipes.ask_claude("--tools Bash", [mouse])["dpi"] == 900
+    command, options = calls[0]
+    assert command[command.index("--tools") + 1] == "" and options["input"] == "--tools Bash" and "shell" not in options

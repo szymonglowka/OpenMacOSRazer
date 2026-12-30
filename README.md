@@ -124,6 +124,8 @@ will last. The settings window shows a chart of the last two weeks. The history 
 | Turn lights off when idle | 10 minutes | Never, 1, 5, 10 or 30 minutes |
 | Turn lights off during sleep | Off | On, off |
 | Mouse battery on the keyboard | Off | Off, blink red when low, always on the F keys |
+| Claude Code on the keyboard | Off | Off, when it needs you or is done, also while it works |
+| Count down to meetings | Off | On, off |
 | Show DPI on the screen | On | On, off |
 | Look for new versions every day | Off | On, off |
 | Launch at login | Off | On, off |
@@ -181,17 +183,51 @@ The left mouse button and the Fn key cannot be changed, so the device always sta
 - **DPI**, the steps that the DPI button switches between, and **polling rate**
 - **Profiles:** save the lighting, DPI, polling rate and buttons of all connected devices under a name, then switch from
   the window or the menu bar
-- **Profiles for apps:** choose **Profiles > Use profiles in apps…** and pick an app and a profile. While that app is in
+- **Profiles for apps:** choose **Profiles > Use in apps…** and pick an app and a profile. While that app is in
   front, your devices use its profile. In every other app they go back to your normal settings
 
-In an app profile, button functions are only borrowed and never written to the memory of the device, so switching does
+- **Volume wheel for each app:** in the same place, let the wheel of a BlackWidow V4 Pro switch tabs, zoom, undo and redo,
+  or press arrow keys while an app is in front
+- **From a description:** choose **Profiles > Create from a description…** and write what you want, for example "red, low
+  DPI, WASD in gold". The Claude app opens with everything filled in; you copy its answer back and see all changes before
+  saving
+- **Gallery:** choose **Profiles > Gallery…** for ready-made profiles, or share yours. Gallery profiles can only set
+  lights, DPI and simple shortcuts, never macros or actions on your Mac
+
+In an app profile, DPI and button functions are only borrowed and never written to the memory of the device, so switching does
 not wear it out. For the same reason a macro works there only if the same macro is already stored in that key.
 
 ### Battery on the keyboard
 
 On keyboards with per-key colors, F1 to F12 can show the battery of your mouse, or the whole keyboard blinks red when the
-battery is low. Showing it all the time needs a static color or your own key colors, because the keyboard plays the other
-effects itself.
+battery is low. While the keyboard shows something, animated effects become a slow change of color.
+
+### Timer and meetings
+
+Choose **Timer on the Keyboard** in the menu bar app, and the keys 1 to 0 go out one by one until the time is up. With
+**Settings > Count Down to Meetings on the Keyboard**, they do the same in the 15 minutes before a meeting in your
+calendar. macOS asks for access to your calendars; the app uses only the start times, and they stay on your Mac.
+
+### Claude Code
+
+Choose **Settings > Claude Code on the Keyboard** in the menu bar app. It works with the Claude desktop app and in a
+terminal:
+
+| Keyboard | Meaning |
+|---|---|
+| Blue wave | Claude is working (optional) |
+| Green flash | Claude is done |
+| Blinking red, M1 green, M2 red | Claude asks for permission: **M1** says yes, **M2** says no |
+| Blinking red, M1 white | Claude is waiting somewhere else: **M1** shows it in the desktop app |
+
+M1 and M2 answer only while Claude or a terminal is in front and exactly one question is open. You can always answer on
+the screen as well. To know what Claude is doing, the app adds a small script to the hooks in `~/.claude/settings.json`,
+keeps a backup next to it, and removes the script from there when you choose **Off**. Sessions that are already open may
+notice this only after a restart.
+
+### Signals from your own scripts
+
+Any script can light a key and let it open a web page by writing a small file. See [docs/SIGNALS.md](docs/SIGNALS.md).
 
 ### Backup
 
@@ -255,8 +291,8 @@ correct checksum, or it is ignored. Devices are opened in shared mode, so other 
 The apps never read what you type in other apps: the macro recorder only sees keys pressed in its own window while it is
 recording, and buttons with Mac actions send key combinations that the app has registered with macOS.
 
-The apps use the network only if you check for a new version or switch on **Look for new versions every day**. They then
-ask GitHub for the number of the latest release and send nothing about you or your devices.
+The apps use the network only when you open the gallery, check for a new version, or switch on **Look for new versions
+every day**. They then read a file from GitHub and send nothing about you or your devices.
 
 Device definitions are generated from OpenRazer, so new devices can be added by running one script:
 

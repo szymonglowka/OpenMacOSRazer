@@ -4,23 +4,24 @@ import html
 import logging
 import os
 import platform
+import threading
 from urllib.parse import urlencode
 
-from PyQt6.QtCore import QEvent, QSettings, Qt, QTimer
-from PyQt6.QtGui import QGuiApplication
+from PyQt6.QtCore import QEvent, QSettings, Qt, QTimer, QUrl, pyqtSignal
+from PyQt6.QtGui import QDesktopServices, QGuiApplication
 from PyQt6.QtWidgets import (
     QButtonGroup, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
     QPushButton, QSlider, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from open_razer import VERSION, actions, backup, onboard
+from open_razer import VERSION, actions, backup, onboard, recipes
 from open_razer import hardware as razer
 from open_razer import history as razer_history
 from open_razer import state as razer_state
 from open_razer.settings import IDLE_CHOICES, KEY_BATTERY_CHOICES, Settings
 from open_razer.ui import theme
 from open_razer.ui.assign import AssignPanel
-from open_razer.ui.dialogs import AppProfilesDialog, KeyColorsDialog, RemapDialog
+from open_razer.ui.dialogs import AppProfilesDialog, KeyColorsDialog, RecipesDialog, RemapDialog
 from open_razer.ui.drawings import drawing_for
 from open_razer.ui.widgets import BatteryChart, Choice, ColorButton, DeviceBar, DeviceWorker, Rows, Switch, card, label
 
@@ -53,6 +54,7 @@ def report_url(device, firmware) -> str:
 
 
 class MainWindow(QMainWindow):
+    recipes_loaded = pyqtSignal(str, list, str)  # title, recipes, error
     TABS = {"buttons": "Buttons", "lighting": "Lighting", "performance": "Performance", "device": "Device"}
 
     def __init__(self, store=None):
@@ -63,6 +65,7 @@ class MainWindow(QMainWindow):
         self.store = store if store is not None else QSettings("OpenMacOSRazer", "Settings")
         self.settings = Settings()
         self.worker = DeviceWorker(self)
+        self.recipes_loaded.connect(self._choose_recipe)
         self._loading = False
         self._generation = 0  # changes sent to the device
         self._reads = 0       # state reads started
@@ -754,8 +757,12 @@ class MainWindow(QMainWindow):
         if names:
             self.profile_menu.addSeparator()
         self.profile_menu.addAction("Save current settings…", self._save_profile).setEnabled(connected)
+        self.profile_menu.addAction("Create from a description…", self._describe_profile).setEnabled(connected)
+        self.profile_menu.addAction("Gallery…", self._open_gallery).setEnabled(connected)
+        self.profile_menu.addAction("Share current settings…", self._share_profile).setEnabled(connected)
+        self.profile_menu.addSeparator()
+        self.profile_menu.addAction("Use in apps…", self._edit_app_profiles)
         if names:
-            self.profile_menu.addAction("Use profiles in apps…", self._edit_app_profiles)
             delete = self.profile_menu.addMenu("Delete")
             for name in names:
                 delete.addAction(name.replace("&", "&&"), lambda n=name: self._delete_profile(n))
@@ -794,6 +801,90 @@ class MainWindow(QMainWindow):
         if dialog.exec():
             razer_state.set_app_rules(dialog.rules())
             self._set_status("Saved. Keep the menu bar app running: it switches the profiles.")
+
+    # --- Recipes ---
+    def _describe_profile(self):
+        wish, ok = QInputDialog.getMultiLineText(
+            self, "Create a profile", "What should it be like? For example: a calm profile for writing, warm light, "
+            "copy and paste on the side buttons.\nYour text goes to Claude, with your own account.")
+        if ok and wish.strip():
+            devices = self._devices()
+            if recipes.claude_app():
+                self._ask_claude_app(wish.strip(), devices)
+                return
+            self._set_status("Claude is working on it…")
+            self._in_thread(lambda: [recipes.ask_claude(wish.strip(), devices)], "Your profile")
+
+    def _ask_claude_app(self, wish, devices):
+        try:
+            QDesktopServices.openUrl(QUrl(recipes.claude_url(wish, devices)))
+        except razer.RazerError as e:
+            self._set_status(str(e), True)
+            return
+        box = QMessageBox(self)
+        box.setWindowTitle("Create a profile")
+        box.setText("The Claude app opens with everything filled in.")
+        box.setInformativeText("1. Send the message there.\n2. Copy the answer.\n"
+                               "3. Come back and click Use copied answer.")
+        use = box.addButton("Use copied answer", QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(QMessageBox.StandardButton.Cancel)
+        box.exec()
+        if box.clickedButton() is use:
+            self._use_answer(QGuiApplication.clipboard().text())
+
+    def _use_answer(self, text):
+        try:
+            found, error = [recipes.from_answer(text)], ""
+        except razer.RazerError as e:
+            found, error = [], str(e)
+        self._choose_recipe("Your profile", found, error)
+
+    def _open_gallery(self):
+        self._set_status("Loading the gallery from GitHub…")
+        self._in_thread(recipes.load_gallery, "Gallery")
+
+    def _in_thread(self, load, title):
+        """Wait for the network without holding up the devices."""
+        def work():
+            try:
+                found, error = load(), ""
+            except razer.RazerError as e:
+                found, error = [], str(e)
+            self.recipes_loaded.emit(title, found, error)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _choose_recipe(self, title, found, error):
+        if not self.isVisible():  # closed in the meantime
+            return
+        self._set_status(error or ("" if found else "Nothing found."), bool(error))
+        if not found:
+            return
+        dialog = RecipesDialog(self, title, found)
+        if not dialog.exec():
+            return
+        recipe, devices, names = dialog.recipe(), self._devices(), razer_state.profile_names()
+        name = next(n for n in [recipe["name"], *(f"{recipe['name']} {i}" for i in range(2, 1000))] if n not in names)
+
+        def done(_, error):
+            self._show_profiles()
+            self._set_status(error or f"Saved. Choose “{name}” in Profiles to use it.", bool(error))
+        self.worker.submit(lambda: razer_state.add_profile(name, recipes.to_profile(recipe, devices)), done)
+
+    def _share_profile(self):
+        name, ok = QInputDialog.getText(
+            self, "Share current settings", "Name of the profile. Next, GitHub opens with a filled-in form that you "
+            "can check before sending.\nMacros and actions on this Mac are not included.")
+        if not ok or not name.strip():
+            return
+        devices = self._devices()
+
+        def done(url, error):
+            if error:
+                self._set_status(error, True)
+            else:
+                QDesktopServices.openUrl(QUrl(url))
+                self._set_status("Check the form in your browser and send it there.")
+        self.worker.submit(lambda: recipes.share_url(recipes.from_devices(name.strip()[:60], "", devices)), done)
 
     # --- Backup ---
     def _save_backup(self):

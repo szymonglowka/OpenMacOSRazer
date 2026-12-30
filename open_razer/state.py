@@ -102,7 +102,7 @@ def current_effect(device, zone):
     return saved if saved and (not effect or effect.get("effect") == "custom") else effect
 
 
-def _pack_colors(colors):
+def pack_colors(colors):
     return {f"{row},{col}": "#%02x%02x%02x" % tuple(rgb) for (row, col), rgb in colors.items()}
 
 
@@ -123,7 +123,7 @@ def key_colors(pid) -> dict:
 
 def remember_key_colors(pid, colors):
     with _change() as data:
-        data["keys"][_id(pid)] = _pack_colors(colors)
+        data["keys"][_id(pid)] = pack_colors(colors)
 
 
 # --- Key mapping ---------------------------------------------------------------
@@ -165,7 +165,7 @@ def capture(device, with_buttons=True) -> dict:
         if brightness is not None:
             saved["brightness"] = brightness
         if effect and effect.get("effect") == "custom":
-            state["keys"] = _pack_colors(key_colors(pid))
+            state["keys"] = pack_colors(key_colors(pid))
         if saved:
             state["zones"][zone] = saved
     for key, func in (("dpi", razer.get_dpi), ("stages", razer.get_dpi_stages), ("poll_rate", razer.get_poll_rate)):
@@ -184,7 +184,7 @@ def _changes(device, state) -> dict:
     zones = {zone: {key: value for key, value in _dict(saved).items() if value != now["zones"].get(zone, {}).get(key)}
              for zone, saved in _dict(state.get("zones")).items()}
     if any(_dict(saved.get("effect")).get("effect") == "custom" for saved in _dict(state.get("zones")).values()):
-        if state.get("keys") != _pack_colors(key_colors(device["pid"])):  # new colors need the effect again
+        if state.get("keys") != pack_colors(key_colors(device["pid"])):  # new colors need the effect again
             zones.setdefault("all", {})["effect"] = {"effect": "custom"}
     result = {key: value for key, value in state.items() if key != "zones" and value != now.get(key)}
     if "stages" in result and now.get("stages") and result["stages"][1:] == now["stages"][1:]:
@@ -244,6 +244,11 @@ def save_profile(name, devices):
         data["profiles"][name] = {**data["profiles"].get(name, {}), **states}
 
 
+def add_profile(name, states):
+    with _change() as data:
+        data["profiles"][name] = states
+
+
 def delete_profile(name):
     with _change() as data:
         data["profiles"].pop(name, None)
@@ -269,9 +274,9 @@ def apply_profile(name, devices):
 # --- Profiles for apps ------------------------------------------------------------
 
 def app_rules() -> dict:
-    """{bundle id: {"name": app, "profile": profile}}"""
+    """{bundle id: {"name": app, "profile": profile or "", "wheel": one of keyboard_show.WHEELS}}"""
     return {app: rule for app, rule in load()["apps"].items()
-            if isinstance(rule.get("name"), str) and isinstance(rule.get("profile"), str)}
+            if all(isinstance(rule.get(key, ""), str) for key in ("name", "profile", "wheel"))}
 
 
 def set_app_rules(rules):
@@ -303,7 +308,7 @@ def use_app_profile(name, devices) -> bool:
         errors = []
         if pid not in load()["before"]:
             try:
-                before = {**capture(device, with_buttons=False), "keys": _pack_colors(key_colors(device["pid"])),
+                before = {**capture(device, with_buttons=False), "keys": pack_colors(key_colors(device["pid"])),
                           "used": []}
             except razer.RazerError as e:  # without a way back, the device stays as it is
                 logger.warning("Profile %s: %s", name, e)

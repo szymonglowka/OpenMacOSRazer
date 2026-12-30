@@ -1,6 +1,6 @@
 # Audit and roadmap
 
-State of the project after version 1.4.0 (December 2026). Tested by hand on a Razer Basilisk V3 X HyperSpeed
+State of the project after version 1.5.0 (December 2026). Tested by hand on a Razer Basilisk V3 X HyperSpeed
 and a Razer BlackWidow V4 Pro; every other device relies on OpenRazer definitions.
 
 ## Findings
@@ -21,6 +21,8 @@ and a Razer BlackWidow V4 Pro; every other device relies on OpenRazer definition
 | Settings changed right before a refresh or device switch were dropped | Change lost | Fixed in 1.4.0 |
 | Key colors were not restored if the keyboard did not answer at once | Colors lost until reconnected | Fixed in 1.4.0: tried again |
 | One failed attempt was reported as missing permission although the second worked | False warning | Fixed in 1.4.0 |
+| Two processes could read each other's answers | Wrong or missing values | Fixed in 1.5.0: one lock for each device |
+| Profiles with macros and interrupted profile changes (found in review before the release) | Lost macros, game settings that stayed | Fixed in 1.5.0, with a test for each case |
 
 ### Security
 
@@ -37,7 +39,11 @@ and a Razer BlackWidow V4 Pro; every other device relies on OpenRazer definition
 | The app is signed ad hoc, not notarized | Open: the build script is ready, a paid Apple Developer account is needed |
 | Dependencies were not pinned by hash | Fixed in 1.4.0: `requirements.lock` for release builds, no known vulnerabilities (`pip-audit`) |
 
-The apps make no network requests and need no administrator rights. They never read what you type in other apps: the macro
+Version 1.5.0 added the first data from outside, all of it checked before use: backups, gallery profiles and answers from
+Claude (lights, DPI and simple shortcuts only), and signal files (`https://` addresses only). App profiles write DPI and
+buttons only to the temporary memory of the device. Different lights or DPI steps in an app profile are still stored.
+
+The apps make network requests only for the gallery and for the optional version check, and need no administrator rights. They never read what you type in other apps: the macro
 recorder only sees keys pressed in its own window while it is recording. Input Monitoring is a macOS requirement for
 opening HID devices.
 

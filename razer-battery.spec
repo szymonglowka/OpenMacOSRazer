@@ -24,6 +24,8 @@ app = BUNDLE(
     info_plist={
         "CFBundleVersion": VERSION,
         "LSUIElement": True,  # menu bar only; the settings window adds its own Dock icon
+        "NSCalendarsFullAccessUsageDescription":
+            "To count down to your next meeting on the keyboard. Only the start time is used.",
         "NSHumanReadableCopyright": "GPL-3.0. Not affiliated with Razer Inc.",
     },
 )

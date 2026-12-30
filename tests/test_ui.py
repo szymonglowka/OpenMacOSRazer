@@ -175,7 +175,7 @@ def test_profiles(window, mouse, monkeypatch):
     assert "Game" in [a.text() for a in win.profile_menu.actions()]
     win._delete_profile("Game")
     assert razer_state.profile_names() == []
-    assert [a.text() for a in win.profile_menu.actions()] == ["Save current settings…"]
+    assert not {"Game", "Delete"} & {a.text() for a in win.profile_menu.actions()}
 
 
 def show(win, name):
@@ -536,7 +536,10 @@ def test_app_profiles_dialog(window, mouse):
     dialog = razer_dialogs.AppProfilesDialog(win, {"a": {"name": "A", "profile": "Work"}}, ["Game", "Work"])
     dialog.add_app("b", "B")
     dialog.add_app("b", "B")
-    assert dialog.rules() == {"a": {"name": "A", "profile": "Work"}, "b": {"name": "B", "profile": "Game"}}
+    assert dialog.rules() == {"a": {"name": "A", "profile": "Work", "wheel": ""},
+                              "b": {"name": "B", "profile": "", "wheel": ""}}
+    gone = razer_dialogs.AppProfilesDialog(win, {"a": {"name": "A", "profile": "Deleted", "wheel": "tabs"}}, ["Game"])
+    assert gone.rules()["a"] == {"name": "A", "profile": "", "wheel": "tabs"}
     dialog.table.setCurrentCell(0, 0)
     dialog._remove()
     assert list(dialog.rules()) == ["b"]
@@ -590,3 +593,22 @@ def test_macros_to_and_from_a_file(window, keyboard, tmp_path, monkeypatch):
         f.write('{"format": "open-razer-macros", "macros": {"x": [["run", 1]]}}')
     editor._import()
     assert warnings == ["This file has no macros of this app."]
+
+
+def test_recipe_becomes_a_profile(window, mouse, keyboard, monkeypatch):
+    from open_razer import recipes
+    win = window()
+    with open("gallery/recipes.json") as f:
+        found = recipes.parse_gallery(f.read())
+    monkeypatch.setattr(razer_ui.RecipesDialog, "exec", lambda self: self.list.setCurrentRow(1) or True)
+    win._choose_recipe("Gallery", found, "")
+    settle(win)
+    win._choose_recipe("Gallery", found, "")
+    settle(win)
+    assert razer_state.profile_names() == ["WASD", "WASD 2"] and "WASD 2" in win.status.text()
+    win._apply_profile("WASD")
+    settle(win)
+    assert razer.get_dpi(mouse) == (800, 800)
+    assert razer_state.key_colors(keyboard["pid"])[2, 3] == (0xB8, 0xFF, 0x3D)
+    win._choose_recipe("Gallery", [], "No network")
+    assert win.status.text() == "No network"

@@ -19,12 +19,13 @@ from logging.handlers import RotatingFileHandler
 
 import rumps
 
-from open_razer import actions, key_battery, updates
+from open_razer import actions, claude_code, meetings, updates
 from open_razer import hardware as razer
 from open_razer import history as razer_history
 from open_razer import state as razer_state
 from open_razer.cli import SHOW_SETTINGS
 from open_razer.dpi_popup import Popup, Watcher
+from open_razer.keyboard_show import MACRO_KEYS, Show, signal_slot
 from open_razer.settings import IDLE_CHOICES, KEY_BATTERY_CHOICES, Settings
 
 TICK = 30                    # seconds between checks whether an update is due
@@ -243,9 +244,10 @@ class RazerBatteryApp(rumps.App):
         self._front = None           # app in front
         self._used_profile = None    # profile of that app, if it has one
         self._profile_failed = False  # a device did not answer, try again
-        self._keyboard_shows = set()  # keyboards that show the battery
         self._new_version = None
         self._last_update_check = 0.0
+        self._show = Show(self.settings, self._lights, lambda: self._asleep or self._idle)
+        self._timer_ends = None      # of the timer in the menu
         self._popup = Popup()
         self._watcher = Watcher(lambda dpi: call_on_main(self._show_dpi, dpi))
         self._hotkeys = actions.HotKeys(self._run_action)
@@ -254,6 +256,7 @@ class RazerBatteryApp(rumps.App):
         self._listen_for_actions()
         self._observers = _observe_power(self._on_sleep, self._on_wake) + _observe_apps(self._app_changed)
         self._app_changed(_front_app())
+        self._start_show()
         self.update()
 
     # --- Menu ---
@@ -274,7 +277,7 @@ class RazerBatteryApp(rumps.App):
             for name in self._profiles:
                 profiles.add(rumps.MenuItem(name, callback=lambda _, n=name: self._apply_profile(n)))
             items.append(profiles)
-        items += [None, self._settings_menu(), self._update_item(),
+        items += [None, self._timer_menu(), self._settings_menu(), self._update_item(),
                   rumps.MenuItem("Show Log in Finder", callback=self._open_log), None,
                   rumps.MenuItem("Quit", callback=rumps.quit_application)]
         self.menu.clear()
@@ -319,6 +322,15 @@ class RazerBatteryApp(rumps.App):
             item.state = int(value == self.settings.get("key_battery"))
             battery.add(item)
         menu.add(battery)
+        claude = rumps.MenuItem("Claude Code on the Keyboard")
+        for value, label in claude_code.CHOICES.items():
+            item = rumps.MenuItem(label, callback=lambda _, v=value: self._change(self._set_claude, v))
+            item.state = int(value == self.settings.get("claude_keys"))
+            claude.add(item)
+        menu.add(claude)
+        item = rumps.MenuItem("Count Down to Meetings on the Keyboard", callback=self._toggle_meetings)
+        item.state = int(self.settings.get("meetings"))
+        menu.add(item)
         for title, key in (("Show DPI on the Screen", "dpi_popup"),
                            ("Look for New Versions Every Day", "check_updates")):
             item = rumps.MenuItem(title, callback=lambda _, k=key: self._change(self._toggle, k))
@@ -351,7 +363,62 @@ class RazerBatteryApp(rumps.App):
 
     def _set_key_battery(self, value):
         self.settings.set("key_battery", value)
-        self._in_background(self._update_keyboards)
+        self._show.soon()
+
+    def _set_claude(self, value):
+        try:
+            if value == "off":
+                claude_code.disconnect()
+            else:
+                claude_code.connect()
+        except razer.RazerError as e:
+            notify("Open Razer", "Claude Code is not connected", str(e))
+            return
+        self.settings.set("claude_keys", value)
+        self._show.soon()
+
+    def _toggle_meetings(self, _=None):
+        if self.settings.get("meetings"):
+            self._change(self._toggle, "meetings")
+        else:
+            meetings.ask(lambda granted: call_on_main(self._meetings_allowed, granted))
+
+    def _meetings_allowed(self, granted):
+        if granted:
+            self._change(self._toggle, "meetings")
+        else:
+            notify("Open Razer", "No access to your calendars", "Allow it in System Settings > Privacy & Security.")
+
+    # --- Timer ---
+    def _timer_menu(self):
+        menu = rumps.MenuItem("Timer on the Keyboard")
+        for minutes in (5, 15, 25, 50):
+            menu.add(rumps.MenuItem(f"{minutes} Minutes", callback=lambda _, m=minutes: self._start_timer(m)))
+        if self._timer_ends:
+            until = time.strftime("%H:%M", time.localtime(self._timer_ends))
+            menu.add(rumps.MenuItem(f"Stop (runs until {until})", callback=lambda _: self._start_timer(0)))
+        return menu
+
+    def _start_timer(self, minutes):
+        now = time.time()
+        self._timer_ends = now + 60 * minutes if minutes else None
+        self._show.countdown = (now, self._timer_ends) if minutes else None
+        self._show.soon()
+        if minutes:
+            call_later(60 * minutes, self._timer_done, self._timer_ends)
+        self._build_menu()
+
+    def _timer_done(self, ends):
+        if ends == self._timer_ends:  # not stopped or started again
+            self._timer_ends = None
+            notify("Open Razer", "Time is up", "")
+            self._build_menu()
+
+    def _look_for_meetings(self):
+        if self._timer_ends:  # the timer in the menu comes first
+            return
+        start = meetings.next_start(time.time()) if self.settings.get("meetings") else None
+        self._show.countdown = (start - meetings.AHEAD, start) if start else None
 
     def _set_display(self, mode):
         self.settings.set("display_mode", mode)
@@ -391,7 +458,8 @@ class RazerBatteryApp(rumps.App):
 
     # --- Profiles for apps ---
     def _app_changed(self, bundle):
-        self._front = bundle
+        self._front = self._show.front = bundle
+        self._show.soon()
         call_later(SWITCH_DELAY, self._use_app_profile, bundle)
 
     def _use_app_profile(self, bundle):
@@ -399,7 +467,7 @@ class RazerBatteryApp(rumps.App):
         if bundle != self._front:
             return
         rule = razer_state.app_rules().get(bundle)
-        name = rule["profile"] if rule and rule["profile"] in razer_state.profile_names() else None
+        name = rule["profile"] if rule and rule.get("profile") in razer_state.profile_names() else None
         if name == self._used_profile and not self._profile_failed and (name or not razer_state.is_switched()):
             return
         if name != self._used_profile:
@@ -410,6 +478,7 @@ class RazerBatteryApp(rumps.App):
     def _follow_app(self, devices=None):
         name = self._used_profile  # the last app wins if several jobs wait
         devices = razer.scan_razer_devices() if devices is None else devices
+        self._show.release()
         if name:
             self._profile_failed = not razer_state.use_app_profile(name, devices)
         else:
@@ -418,42 +487,29 @@ class RazerBatteryApp(rumps.App):
         if self._asleep or self._idle:  # the profile has a brightness of its own
             razer_state.lights_off(devices)
         call_on_main(self._listen_for_actions)
-        self._update_keyboards(devices)  # the profile may have replaced the battery
+        self._show.redraw()
 
     # --- Actions, DPI, battery on the keyboard ---
     def _listen_for_actions(self):
         self._actions = actions.load()
-        self._hotkeys.register(self._actions)
+        self._hotkeys.register([*self._actions, *map(signal_slot, MACRO_KEYS)])
 
     def _run_action(self, slot):
         action = self._actions.get(slot)
         if action:
             actions.run(action, call_later)
+        elif slot >= actions.ACTION_SLOTS:
+            address = self._show.pressed(slot, time.time())
+            if address:
+                subprocess.run(["/usr/bin/open", address], check=False, timeout=5)
+            self._show.soon()
 
     def _show_dpi(self, dpi):
         if self.settings.get("dpi_popup"):
             self._popup.show(dpi, call_later)
 
-    def _update_keyboards(self, devices=None):
-        """Show the battery on the F keys, or bring the lights back."""
-        reading, wanted = self._shown(), self.settings.get("key_battery") == "always"
-        if self._asleep or self._idle or not (wanted or self._keyboard_shows):
-            return
-        for device in key_battery.keyboards(razer.scan_razer_devices() if devices is None else devices):
-            pid = device["pid"]
-            if wanted and reading:
-                if key_battery.show(device, reading.level):
-                    self._keyboard_shows.add(pid)
-                else:
-                    self._keyboard_shows.discard(pid)
-            elif pid in self._keyboard_shows:
-                self._keyboard_shows.discard(pid)
-                key_battery.hide(device)
-
-    def _flash_keyboards(self):
-        if not (self._asleep or self._idle):
-            for device in key_battery.keyboards(razer.scan_razer_devices()):
-                key_battery.flash(device)
+    def _start_show(self):
+        threading.Thread(target=self._show.run, daemon=True).start()
 
     # --- New versions ---
     def _update_item(self):
@@ -514,6 +570,7 @@ class RazerBatteryApp(rumps.App):
                             if not razer_state.restore_volatile(present[key])}
         if new or not (self._asleep or self._idle):  # asking a dark mouse again and again would keep it awake
             self._sync_lights(devices)
+        self._show.connected(devices, [pid for pid, _ in new])
         self._watcher.watch(devices)
         if new and (self._used_profile or razer_state.is_switched()):
             self._in_background(self._follow_app, devices)
@@ -577,8 +634,8 @@ class RazerBatteryApp(rumps.App):
         self._build_menu()
         self._render()
         self._alert()
-        if self.settings.get("key_battery") == "always" or self._keyboard_shows:
-            self._in_background(self._update_keyboards)
+        reading = self._shown()
+        self._show.level = reading.level if reading else None
 
     def _shown(self):
         """The device in the menu bar: the one that needs charging first."""
@@ -615,7 +672,7 @@ class RazerBatteryApp(rumps.App):
                 self._notified.add(r.key)
                 notify("Razer battery low", r.name, f"{r.level}% left. Charge it soon.")
                 if self.settings.get("key_battery") == "low":
-                    self._in_background(self._flash_keyboards)
+                    threading.Thread(target=self._show.flash, daemon=True).start()
 
     def _delay(self):
         """Seconds to wait between updates."""
@@ -636,7 +693,8 @@ class RazerBatteryApp(rumps.App):
         if changed or razer_state.profile_names() != self._profiles:  # changed in the settings window
             self._build_menu()
         if changed:
-            self._in_background(self._update_keyboards)
+            self._show.soon()
+        self._look_for_meetings()
         self._listen_for_actions()
         self._use_app_profile(self._front)  # the rules may have changed
         if self.settings.get("check_updates") and time.time() - self._last_update_check >= UPDATE_EVERY:
