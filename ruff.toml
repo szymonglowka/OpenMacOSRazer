@@ -1,0 +1,11 @@
+line-length = 120
+extend-exclude = ["razer_devices.py"]
+
+[lint]
+select = ["E", "F", "W", "B", "S"]
+ignore = ["S603", "S607"]  # fixed argument lists, system tools
+
+[lint.per-file-ignores]
+"tests/*" = ["S", "B", "E402"]
+"scripts/*" = ["S"]
+"scripts/generate_*.py" = ["S", "E501"]  # AppKit selector names

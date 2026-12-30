@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8
+py2app>=0.28
+ruff>=0.6

@@ -1,75 +1,67 @@
-
 #!/usr/bin/env python3
+"""Entry point of the settings window."""
 
+import argparse
 import logging
 import os
+import platform
 import sys
+from logging.handlers import RotatingFileHandler
 
-APP_NAME = "Open Razer macOS Control"
-LOG_FILE_BASENAME = "open_razer_macos_control_app.log"
+APP_NAME = "Open Razer"
+LOG_PATH = os.path.expanduser("~/Library/Logs/open_razer_macos_control_app.log")
 
-if getattr(sys, 'frozen', False):
-    frameworks_dir = os.path.join(os.path.dirname(sys.executable), '..', 'Frameworks')
-    os.environ['DYLD_LIBRARY_PATH'] = frameworks_dir
 
-try:
-    log_dir = os.path.expanduser("~/Library/Logs")
-    if not os.path.exists(log_dir):
-        os.makedirs(log_dir, exist_ok=True)
-    log_file = os.path.join(log_dir, LOG_FILE_BASENAME)
-    log_exists = os.path.exists(log_file)
-except OSError:
-    log_dir = os.path.expanduser("~")
-    log_file = os.path.join(log_dir, LOG_FILE_BASENAME)
-    log_exists = os.path.exists(log_file)
+def setup_logging(debug: bool):
+    os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
+    handlers = [RotatingFileHandler(LOG_PATH, maxBytes=1024 * 1024, backupCount=2)]
+    if debug:
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(level=logging.DEBUG if debug else logging.INFO, handlers=handlers, force=True,
+                        format="%(asctime)s - %(levelname)s - [%(filename)s:%(lineno)d] - %(message)s")
 
-log_mode = 'a' if log_exists else 'w'
-logging.basicConfig(
-    filename=log_file,
-    filemode=log_mode,
-    level=logging.DEBUG,
-    format='%(asctime)s - %(levelname)s - [%(filename)s:%(lineno)d] - %(message)s',
-    datefmt='%Y-%m-%d %H:%M:%S'
-)
 
-logging.info("="*20 + f" {APP_NAME} Started " + "="*20)
-logging.info(f"Python: {sys.version}")
-logging.info(f"Platform: {sys.platform}")
-logging.info(f"Executable path: {sys.executable}")
-logging.info(f"Arguments: {sys.argv}")
-logging.info(f"Log path: {log_file}")
+def list_devices() -> int:
+    """Print what is connected, in a form that is useful in a bug report."""
+    from razer_common import (VERIFIED_PIDS, control_interface, get_firmware_version,
+                              scan_razer_devices, scan_unknown_devices)
+    devices, unknown = scan_razer_devices(), scan_unknown_devices()
+    for device in devices:
+        iface = control_interface(device)
+        print(f"{device['name']} [1532:{device['pid']:04X}] type={device['type']} "
+              f"interface={iface['interface_number'] if iface else 'none'} "
+              f"firmware={get_firmware_version(device) or 'no answer'} "
+              f"{'verified' if device['pid'] in VERIFIED_PIDS else 'untested'}")
+    for pid, name in unknown:
+        print(f"{name} [1532:{pid:04X}] NOT SUPPORTED YET")
+    if not devices and not unknown:
+        print("No Razer devices found.")
+    return 0
 
-try:
-    logging.info("Importing UI modules...")
-    from PyQt5.QtWidgets import QApplication
-    from razer_ui import MainWindow
-    logging.info("Imports completed successfully.")
 
-    def main():
-        logging.info("Creating QApplication...")
-        app = QApplication(sys.argv)
-        logging.info("QApplication created.")
+def main(argv=None) -> int:
+    parser = argparse.ArgumentParser(description="Lighting and settings for Razer devices on macOS.")
+    parser.add_argument("--debug", action="store_true", help="log every device message to the terminal")
+    parser.add_argument("--list", action="store_true", help="list connected Razer devices and exit")
+    args = parser.parse_args(argv)
+    setup_logging(args.debug)
+    logging.info("%s started (Python %s, macOS %s)", APP_NAME, platform.python_version(), platform.mac_ver()[0])
+    try:
+        if args.list:
+            return list_devices()
+        from PyQt6.QtWidgets import QApplication
+        from razer_ui import MainWindow
+    except ImportError as e:
+        logging.critical("Missing dependency", exc_info=True)
+        sys.exit(f"Missing dependency: {e}\nInstall it with: pip install -r requirements.txt")
+    # PyQt aborts the process on an uncaught exception unless there is a hook
+    sys.excepthook = lambda *exc: logging.critical("Unhandled error", exc_info=exc)
+    app = QApplication(sys.argv[:1])
+    app.setApplicationName(APP_NAME)
+    window = MainWindow()
+    window.show()
+    return app.exec()
 
-        logging.info("Creating MainWindow from razer_ui...")
-        window = MainWindow()
-        logging.info("MainWindow created.")
 
-        window.show()
-        logging.info("Application window displayed.")
-
-        logging.info("Starting QApplication event loop...")
-        exit_code = app.exec_()
-        logging.info(f"Application exited with code: {exit_code}")
-        sys.exit(exit_code)
-
-    if __name__ == "__main__":
-        main()
-
-except ImportError as import_err:
-    logging.critical(f"Critical import error: {import_err}. Application cannot start.", exc_info=True)
-    sys.exit(f"Import error: {import_err}")
-except Exception as general_err:
-    logging.critical(f"Unexpected critical error: {general_err}", exc_info=True)
-    sys.exit(f"Critical error: {general_err}")
-finally:
-    logging.info("="*20 + f" {APP_NAME} Terminated " + "="*20 + "\n")
+if __name__ == "__main__":
+    sys.exit(main())

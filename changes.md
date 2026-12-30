@@ -1,4 +1,32 @@
-# Changes Since Last Upstream Commit
+# Changelog
+
+## 1.1.0
+
+### Fixed
+- `open failed` and "Failed to send effect": devices are now opened in shared mode. Removing Razer's drivers is no longer needed.
+- Wave, Reactive and Breathing sent wrong commands.
+- A mouse that did not answer could be shown with 0% battery.
+- The settings window crashed at startup on recent macOS (moved from PyQt5 to PyQt6).
+- `requirements.txt` and `setup.py` were missing.
+
+### Added
+- 284 devices, generated from OpenRazer by `scripts/sync_openrazer.py`, each with the features it really has.
+- Brightness, DPI, polling rate, Spectrum, two-color and random Breathing, and turning lighting off.
+- Battery level of keyboards and of several devices at once.
+- `python3 main.py --list` shows connected devices, for bug reports.
+- Automatic tests on GitHub.
+
+### Changed
+- New settings window: color picker, only supported options, changes apply at once.
+- Commands go only to the control interface of a device.
+- Python 3.10 or newer is required.
+- The four placeholder devices `0A00`-`0A03`, which OpenRazer does not know, were removed.
+
+See [docs/AUDIT.md](docs/AUDIT.md) for details and the roadmap.
+
+---
+
+## 1.0.0
 
 All changes made after szymonglowka's last commit (`e08753d` - Merge PR #15: Add Tartarus Pro support).
 
