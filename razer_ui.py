@@ -1,223 +1,438 @@
 #!/usr/bin/env python3
+"""Settings window: lighting, brightness, DPI and polling rate."""
 
-from PyQt5.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QFormLayout,
-    QTabWidget, QLabel, QSpinBox, QPushButton, QComboBox, QRadioButton,
-    QMessageBox
+import logging
+from concurrent.futures import ThreadPoolExecutor
+
+from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor
+from PyQt6.QtWidgets import (
+    QButtonGroup, QColorDialog, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
+    QMainWindow, QPushButton, QRadioButton, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
-from razer_common import (
-    scan_razer_devices,
-    construct_razer_report,
-    build_arguments,
-    send_report_to_device,
-    is_mouse_device,
-    is_keyboard_device,
-    MOUSE_EFFECT_STATIC, KBD_EFFECT_STATIC,
-    MOUSE_EFFECT_BREATHING, KBD_EFFECT_BREATHING,
-    MOUSE_EFFECT_WAVE, KBD_EFFECT_WAVE,
-    MOUSE_EFFECT_REACTIVE, KBD_EFFECT_REACTIVE,
-    MOUSE_CMD_CLASS, MOUSE_CMD_ID, MOUSE_DATA_SIZE,
-    KBD_CMD_CLASS, KBD_CMD_ID, KBD_DATA_SIZE,
-    MOUSE_SCROLL_WHEEL_LED, KBD_BACKLIGHT_LED
-)
+
+import razer_common as razer
+
+logger = logging.getLogger(__name__)
+
+EFFECT_LABELS = {
+    "static": "Static",
+    "breathing": "Breathing",
+    "breathing_dual": "Breathing (two colors)",
+    "breathing_random": "Breathing (random colors)",
+    "spectrum": "Spectrum cycling",
+    "wave": "Wave",
+    "reactive": "Reactive",
+    "none": "Off",
+}
+ZONE_LABELS = {"all": "Whole device", "scroll": "Scroll wheel", "logo": "Logo",
+               "left": "Left side", "right": "Right side", "backlight": "Backlight"}
+COLOR_EFFECTS = {"static", "breathing", "breathing_dual", "reactive"}
+SPEED_LABELS = {1: "Short", 2: "Medium", 3: "Long", 4: "Very long"}
+ISSUES_URL = "https://github.com/szymonglowka/OpenMacOSRazer/issues"
+
+
+class DeviceWorker(QObject):
+    """Runs device calls one by one off the main thread, in the order given.
+
+    Results come back through one signal that lives as long as the window;
+    per-call signal objects would be destroyed while Qt still delivers them.
+    """
+
+    _done = pyqtSignal(object, object, object)  # callback, result, error
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="device-worker")
+        self._done.connect(self._deliver)
+
+    def submit(self, func, callback):
+        self._executor.submit(self._run, func, callback)
+
+    def _run(self, func, callback):
+        try:
+            result, error = func(), None
+        except razer.RazerError as e:
+            result, error = None, str(e)
+        except Exception as e:
+            logger.exception("Device call failed")
+            result, error = None, f"Unexpected error: {e}"
+        self._done.emit(callback, result, error)
+
+    def _deliver(self, callback, result, error):
+        callback(result, error)
+
+    def wait(self):
+        self._executor.submit(lambda: None).result()
+
+    def stop(self):
+        """Finish what the user already asked for, then stop."""
+        self._executor.shutdown(wait=True)
+
+
+class ColorButton(QPushButton):
+    """Shows the chosen color; clicking opens the system color picker."""
+
+    changed = pyqtSignal()
+
+    def __init__(self, name, color):
+        super().__init__()
+        self._name = name
+        self.setMinimumWidth(110)
+        self.set_color(color)
+        self.clicked.connect(self._pick)
+
+    def color(self):
+        return self._color.red(), self._color.green(), self._color.blue()
+
+    def set_color(self, rgb):
+        self._color = QColor(*rgb)
+        r, g, b = rgb
+        text = "#000" if 0.299 * r + 0.587 * g + 0.114 * b > 128 else "#fff"
+        self.setText(self._color.name().upper())
+        self.setAccessibleName(f"{self._name}: {self._color.name()}")
+        self.setStyleSheet(f"QPushButton {{ background: {self._color.name()}; color: {text};"
+                           " border: 1px solid palette(mid); border-radius: 5px; padding: 5px 12px; }"
+                           "QPushButton:focus { border: 2px solid palette(highlight); }")
+
+    def _pick(self):
+        color = QColorDialog.getColor(self._color, self, self._name)
+        if color.isValid():
+            self.set_color((color.red(), color.green(), color.blue()))
+            self.changed.emit()
+
 
 class MainWindow(QMainWindow):
-    def __init__(self):
+    def __init__(self, store=None):
         super().__init__()
-        self.setWindowTitle("Razer Control")
-        self.setMinimumSize(500, 400)
-        self.init_ui()
+        self.setWindowTitle("Open Razer")
+        self.setMinimumWidth(460)
+        self.resize(460, 440)
+        self.store = store if store is not None else QSettings("OpenMacOSRazer", "Settings")
+        self.worker = DeviceWorker(self)
+        self._loading = False
+        self._generation = 0
+        self._build()
+        self.brightness_timer = self._debounce(self._apply_brightness)
+        self.dpi_timer = self._debounce(self._apply_dpi, 500)
         self.refresh_devices()
 
-    def init_ui(self):
+    def _debounce(self, slot, delay=150):
+        timer = QTimer(self)
+        timer.setSingleShot(True)
+        timer.setInterval(delay)
+        timer.timeout.connect(slot)
+        return timer
+
+    # --- Layout ---
+    def _build(self):
         central = QWidget()
         self.setCentralWidget(central)
         layout = QVBoxLayout(central)
+        layout.setContentsMargins(20, 16, 20, 16)
+        layout.setSpacing(12)
 
-        top_layout = QHBoxLayout()
+        top = QHBoxLayout()
         self.device_combo = QComboBox()
+        self.device_combo.setAccessibleName("Device")
+        self.device_combo.activated.connect(lambda _: self._show_device())
         self.btn_refresh = QPushButton("Refresh")
+        self.btn_refresh.setShortcut("Ctrl+R")
         self.btn_refresh.clicked.connect(self.refresh_devices)
-        top_layout.addWidget(QLabel("Select Device:"))
-        top_layout.addWidget(self.device_combo)
-        top_layout.addWidget(self.btn_refresh)
-        layout.addLayout(top_layout)
+        top.addWidget(self.device_combo, 1)
+        top.addWidget(self.btn_refresh)
+        layout.addLayout(top)
 
-        self.tabs = QTabWidget()
-        layout.addWidget(self.tabs)
+        self.info = QLabel()
+        self.info.setWordWrap(True)
+        layout.addWidget(self.info)
 
-        self.tab_static = self.create_tab_static()
-        self.tab_breathing = self.create_tab_breathing()
-        self.tab_wave = self.create_tab_wave()
-        self.tab_reactive = self.create_tab_reactive()
-        self.tab_reset = self.create_tab_reset()
+        self.pages = QStackedWidget()
+        layout.addWidget(self.pages, 1)
+        self.empty = QLabel()
+        self.empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty.setWordWrap(True)
+        self.empty.setOpenExternalLinks(True)
+        self.pages.addWidget(self.empty)
 
-        self.tabs.addTab(self.tab_static, "Static")
-        self.tabs.addTab(self.tab_breathing, "Breathing")
-        self.tabs.addTab(self.tab_wave, "Wave")
-        self.tabs.addTab(self.tab_reactive, "Reactive")
-        self.tabs.addTab(self.tab_reset, "Reset")
+        controls = QWidget()
+        column = QVBoxLayout(controls)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(self._build_lighting())
+        column.addWidget(self._build_performance())
+        column.addStretch()
+        self.pages.addWidget(controls)
 
+        self.status = QLabel()
+        self.status.setWordWrap(True)
+        layout.addWidget(self.status)
+
+    def _build_lighting(self):
+        self.lighting = QGroupBox("Lighting")
+        self.lighting_form = form = QFormLayout(self.lighting)
+        form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+
+        self.zone_combo = QComboBox()
+        self.zone_combo.activated.connect(lambda _: self._load_state())
+        form.addRow("Zone", self.zone_combo)
+
+        self.effect_combo = QComboBox()
+        self.effect_combo.activated.connect(lambda _: self._effect_changed())
+        form.addRow("Effect", self.effect_combo)
+
+        self.color_button = ColorButton("Color", (0, 255, 0))
+        self.color2_button = ColorButton("Second color", (0, 0, 255))
+        self.color_button.changed.connect(self._apply_effect)
+        self.color2_button.changed.connect(self._apply_effect)
+        form.addRow("Color", self.color_button)
+        form.addRow("Second color", self.color2_button)
+
+        self.speed_combo = QComboBox()
+        for value, label in SPEED_LABELS.items():
+            self.speed_combo.addItem(label, value)
+        self.speed_combo.activated.connect(lambda _: self._apply_effect())
+        form.addRow("Fade time", self.speed_combo)
+
+        self.direction_row = QWidget()
+        row = QHBoxLayout(self.direction_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.forward, self.reverse = QRadioButton("Forward"), QRadioButton("Reverse")
+        self.forward.setChecked(True)
+        self.directions = QButtonGroup(self)
+        for button in (self.forward, self.reverse):
+            self.directions.addButton(button)
+            row.addWidget(button)
+            button.clicked.connect(lambda _: self._apply_effect())
+        row.addStretch()
+        form.addRow("Direction", self.direction_row)
+
+        self.brightness_row = QWidget()
+        row = QHBoxLayout(self.brightness_row)
+        row.setContentsMargins(0, 0, 0, 0)
+        self.brightness = QSlider(Qt.Orientation.Horizontal)
+        self.brightness.setRange(0, 100)
+        self.brightness.setAccessibleName("Brightness")
+        self.brightness_label = QLabel("100%")
+        self.brightness_label.setMinimumWidth(40)
+        self.brightness.valueChanged.connect(self._brightness_changed)
+        row.addWidget(self.brightness, 1)
+        row.addWidget(self.brightness_label)
+        form.addRow("Brightness", self.brightness_row)
+        return self.lighting
+
+    def _build_performance(self):
+        self.performance = QGroupBox("Performance")
+        self.performance_form = form = QFormLayout(self.performance)
+        self.dpi_spin = QSpinBox()
+        self.dpi_spin.setSingleStep(100)
+        self.dpi_spin.setKeyboardTracking(False)
+        self.dpi_spin.valueChanged.connect(lambda _: self._loading or self.dpi_timer.start())
+        form.addRow("Sensitivity (DPI)", self.dpi_spin)
+        self.poll_combo = QComboBox()
+        self.poll_combo.activated.connect(lambda _: self._apply_poll_rate())
+        form.addRow("Polling rate", self.poll_combo)
+        return self.performance
+
+    @staticmethod
+    def _set_row_visible(form, field, visible):
+        field.setVisible(visible)
+        form.labelForField(field).setVisible(visible)
+
+    # --- Devices ---
     def refresh_devices(self):
+        previous = self.get_selected_device()
         self.device_combo.clear()
-        devices = scan_razer_devices()
+        devices = razer.scan_razer_devices()
+        for device in devices:
+            self.device_combo.addItem(device["name"], device)
+        self.device_combo.setEnabled(bool(devices))
         if not devices:
-            QMessageBox.warning(self, "Error", "No Razer devices found.")
+            self._show_empty()
             return
-        self.devices = devices
-        for dev in devices:
-            self.device_combo.addItem(f"{dev['name']} (PID: 0x{dev['pid']:04X})", dev)
-        self.device_combo.setCurrentIndex(0)
+        wanted = previous["pid"] if previous else self.store.value("last_pid", 0, type=int)
+        for i, device in enumerate(devices):
+            if device["pid"] == wanted:
+                self.device_combo.setCurrentIndex(i)
+        self._show_device()
+
+    def _show_empty(self):
+        unknown = razer.scan_unknown_devices()
+        if unknown:
+            found = "<br>".join(f"{name} (1532:{pid:04X})" for pid, name in unknown)
+            text = (f"<b>This Razer device is not supported yet</b><br>{found}<br><br>"
+                    f'<a href="{ISSUES_URL}">Open an issue</a> with the line above.')
+        else:
+            text = "<b>No Razer device found</b><br>Connect one and press Refresh."
+        self.empty.setText(text)
+        self.info.clear()
+        self.status.clear()
+        self.pages.setCurrentIndex(0)
 
     def get_selected_device(self):
-        idx = self.device_combo.currentIndex()
-        if idx < 0:
-            return None
-        return self.device_combo.itemData(idx)
+        index = self.device_combo.currentIndex()
+        return self.device_combo.itemData(index) if index >= 0 else None
 
-    def create_tab_static(self):
-        tab = QWidget()
-        layout = QFormLayout(tab)
-        self.static_spin_r = QSpinBox(); self.static_spin_r.setRange(0, 255); self.static_spin_r.setValue(255)
-        self.static_spin_g = QSpinBox(); self.static_spin_g.setRange(0, 255); self.static_spin_g.setValue(255)
-        self.static_spin_b = QSpinBox(); self.static_spin_b.setRange(0, 255); self.static_spin_b.setValue(255)
-        layout.addRow("Red:", self.static_spin_r)
-        layout.addRow("Green:", self.static_spin_g)
-        layout.addRow("Blue:", self.static_spin_b)
-        btn = QPushButton("Send Static Effect")
-        btn.clicked.connect(self.send_static)
-        layout.addRow(btn)
-        return tab
-
-    def _send_effect(self, mouse_effect, kbd_effect, effect_name, extra, success_msg=None):
-        """Shared logic for sending an LED effect to the selected device."""
+    def _show_device(self):
         device = self.get_selected_device()
-        if not device:
-            QMessageBox.warning(self, "Error", "No device selected.")
-            return
-        pid = device['pid']
-        transaction_id = device['transaction_id']
+        spec = device["spec"]
+        self.store.setValue("last_pid", device["pid"])
+        self.brightness_timer.stop()
+        self.dpi_timer.stop()
+        zones = spec.get("zones", {})
+        self.zone_combo.clear()
+        for zone in zones:
+            self.zone_combo.addItem(ZONE_LABELS[zone], zone)
+        self._set_row_visible(self.lighting_form, self.zone_combo, len(zones) > 1)
+        self.lighting.setVisible(bool(zones))
 
-        if is_mouse_device(pid):
-            led_id = MOUSE_SCROLL_WHEEL_LED
-            effect_code = mouse_effect
-            data_size = MOUSE_DATA_SIZE
-            cmd_class = MOUSE_CMD_CLASS
-            cmd_id = MOUSE_CMD_ID
-        elif is_keyboard_device(pid):
-            led_id = KBD_BACKLIGHT_LED
-            effect_code = kbd_effect
-            data_size = KBD_DATA_SIZE
-            cmd_class = KBD_CMD_CLASS
-            cmd_id = KBD_CMD_ID
+        self._loading = True
+        dpi, poll = spec.get("dpi"), spec.get("poll")
+        if dpi:
+            self.dpi_spin.setRange(100, dpi["max"])
+        self.poll_combo.clear()
+        for rate in (poll or {}).get("rates", []):
+            self.poll_combo.addItem(f"{rate} Hz", rate)
+        self._loading = False
+        self._set_row_visible(self.performance_form, self.dpi_spin, bool(dpi))
+        self._set_row_visible(self.performance_form, self.poll_combo, bool(poll))
+        self.performance.setVisible(bool(dpi or poll))
+
+        if zones or dpi or poll or razer.has_battery(device):
+            self.pages.setCurrentIndex(1)
         else:
-            QMessageBox.warning(self, "Error", "Device type not fully supported yet.")
+            self.empty.setText("<b>Nothing to configure</b><br>This device is recognized, "
+                               "but it uses a protocol this app does not speak yet.")
+            self.pages.setCurrentIndex(0)
+        self._load_state()
+
+    def _load_state(self):
+        """Fill the controls with what the device reports."""
+        device, zone = self.get_selected_device(), self.zone_combo.currentData()
+        effects = device["spec"].get("zones", {}).get(zone, {})
+        self.effect_combo.clear()
+        for effect, label in EFFECT_LABELS.items():
+            if effect in effects.get("effects", {}):
+                self.effect_combo.addItem(label, effect)
+        self._set_row_visible(self.lighting_form, self.effect_combo, self.effect_combo.count() > 0)
+        self._set_row_visible(self.lighting_form, self.brightness_row, "brightness" in effects)
+        self._restore_effect(self._saved_effect(device, zone))
+        self._show_info(device, {})
+        self._set_status("Reading settings…")
+        self._generation += 1
+        generation = self._generation
+
+        def loaded(state, error):
+            if generation == self._generation:  # the user may have moved on
+                self._state_loaded(device, state, error)
+
+        self.worker.submit(lambda: razer.read_state(device, zone), loaded)
+
+    def _state_loaded(self, device, state, error):
+        if error:
+            self._set_status(error, error=True)
             return
-        args = build_arguments(effect_code, led_id, extra)
-        report = construct_razer_report(transaction_id, cmd_class, cmd_id, data_size, args)
-        if send_report_to_device(device, report, effect_name):
-            QMessageBox.information(self, "Success", success_msg or f"{effect_name} sent.")
-        else:
-            QMessageBox.warning(self, "Error", f"Failed to send {effect_name.lower()}.")
+        self._loading = True
+        if state["dpi"]:
+            self.dpi_spin.setValue(state["dpi"][0])
+        if state["poll_rate"]:
+            self.poll_combo.setCurrentIndex(self.poll_combo.findData(state["poll_rate"]))
+        if state["brightness"] is not None:
+            self.brightness.setValue(state["brightness"])
+        self._loading = False
+        if state["effect"]:
+            self._restore_effect(state["effect"])
+        self._show_info(device, state)
+        self._set_status("")
 
-    def send_static(self):
-        r = self.static_spin_r.value()
-        g = self.static_spin_g.value()
-        b = self.static_spin_b.value()
-        self._send_effect(
-            MOUSE_EFFECT_STATIC, KBD_EFFECT_STATIC,
-            "Static Effect", [r, g, b],
-            success_msg=f"Color set to ({r}, {g}, {b}).",
-        )
+    def _show_info(self, device, state):
+        parts = []
+        if state.get("battery") is not None:
+            parts.append(f"Battery {state['battery']}%" + (", charging" if state["charging"] else ""))
+        if state.get("firmware"):
+            parts.append(f"Firmware {state['firmware']}")
+        if device["pid"] not in razer.VERIFIED_PIDS:
+            parts.append("Not yet tested on real hardware")
+        self.info.setText("  ·  ".join(parts))
 
-    def create_tab_breathing(self):
-        tab = QWidget()
-        layout = QFormLayout(tab)
-        self.breathing_base_r = QSpinBox(); self.breathing_base_r.setRange(0, 255); self.breathing_base_r.setValue(255)
-        self.breathing_base_g = QSpinBox(); self.breathing_base_g.setRange(0, 255); self.breathing_base_g.setValue(255)
-        self.breathing_base_b = QSpinBox(); self.breathing_base_b.setRange(0, 255); self.breathing_base_b.setValue(255)
-        layout.addRow("Base Red:", self.breathing_base_r)
-        layout.addRow("Base Green:", self.breathing_base_g)
-        layout.addRow("Base Blue:", self.breathing_base_b)
-        self.breathing_extra_r = QSpinBox(); self.breathing_extra_r.setRange(0, 255); self.breathing_extra_r.setValue(0)
-        self.breathing_extra_g = QSpinBox(); self.breathing_extra_g.setRange(0, 255); self.breathing_extra_g.setValue(0)
-        self.breathing_extra_b = QSpinBox(); self.breathing_extra_b.setRange(0, 255); self.breathing_extra_b.setValue(0)
-        layout.addRow("Breathing Red:", self.breathing_extra_r)
-        layout.addRow("Breathing Green:", self.breathing_extra_g)
-        layout.addRow("Breathing Blue:", self.breathing_extra_b)
-        self.breathing_speed = QSpinBox(); self.breathing_speed.setRange(0, 255); self.breathing_speed.setValue(128)
-        layout.addRow("Speed:", self.breathing_speed)
-        btn = QPushButton("Send Breathing Effect")
-        btn.clicked.connect(self.send_breathing)
-        layout.addRow(btn)
-        return tab
+    # --- Effects ---
+    def _effect_changed(self):
+        self._update_effect_rows()
+        self._apply_effect()
 
-    def send_breathing(self):
-        base = [self.breathing_base_r.value(), self.breathing_base_g.value(), self.breathing_base_b.value()]
-        extra_color = [self.breathing_extra_r.value(), self.breathing_extra_g.value(), self.breathing_extra_b.value()]
-        speed = self.breathing_speed.value()
-        self._send_effect(
-            MOUSE_EFFECT_BREATHING, KBD_EFFECT_BREATHING,
-            "Breathing Effect", base + extra_color + [speed],
-        )
+    def _update_effect_rows(self):
+        effect = self.effect_combo.currentData()
+        for field, visible in ((self.color_button, effect in COLOR_EFFECTS),
+                               (self.color2_button, effect == "breathing_dual"),
+                               (self.speed_combo, effect == "reactive"),
+                               (self.direction_row, effect == "wave")):
+            self._set_row_visible(self.lighting_form, field, visible)
 
-    def create_tab_wave(self):
-        tab = QWidget()
-        layout = QFormLayout(tab)
-        self.wave_speed = QSpinBox(); self.wave_speed.setRange(0, 255); self.wave_speed.setValue(128)
-        layout.addRow("Speed:", self.wave_speed)
-        self.radio_left = QRadioButton("Left -> Right")
-        self.radio_right = QRadioButton("Right -> Left")
-        self.radio_left.setChecked(True)
-        radio_layout = QHBoxLayout()
-        radio_layout.addWidget(self.radio_left)
-        radio_layout.addWidget(self.radio_right)
-        layout.addRow("Direction:", radio_layout)
-        btn = QPushButton("Send Wave Effect")
-        btn.clicked.connect(self.send_wave)
-        layout.addRow(btn)
-        return tab
+    def _effect_key(self, device, zone):
+        return f"effects/{device['pid']:04X}/{zone}"
 
-    def send_wave(self):
-        speed = self.wave_speed.value()
-        direction = 0 if self.radio_left.isChecked() else 1
-        self._send_effect(
-            MOUSE_EFFECT_WAVE, KBD_EFFECT_WAVE,
-            "Wave Effect", [speed, direction],
-        )
+    def _saved_effect(self, device, zone):
+        saved = self.store.value(self._effect_key(device, zone))
+        return saved if isinstance(saved, dict) else {}
 
-    def create_tab_reactive(self):
-        tab = QWidget()
-        layout = QFormLayout(tab)
-        self.reactive_spin_r = QSpinBox(); self.reactive_spin_r.setRange(0, 255); self.reactive_spin_r.setValue(255)
-        self.reactive_spin_g = QSpinBox(); self.reactive_spin_g.setRange(0, 255); self.reactive_spin_g.setValue(255)
-        self.reactive_spin_b = QSpinBox(); self.reactive_spin_b.setRange(0, 255); self.reactive_spin_b.setValue(255)
-        layout.addRow("Reaction Red:", self.reactive_spin_r)
-        layout.addRow("Reaction Green:", self.reactive_spin_g)
-        layout.addRow("Reaction Blue:", self.reactive_spin_b)
-        self.reactive_duration = QSpinBox(); self.reactive_duration.setRange(0, 255); self.reactive_duration.setValue(50)
-        layout.addRow("Duration:", self.reactive_duration)
-        btn = QPushButton("Send Reactive Effect")
-        btn.clicked.connect(self.send_reactive)
-        layout.addRow(btn)
-        return tab
+    def _restore_effect(self, state):
+        index = self.effect_combo.findData(state.get("effect"))
+        if index >= 0:
+            self.effect_combo.setCurrentIndex(index)
+        if "color" in state:
+            self.color_button.set_color(state["color"])
+        if "color2" in state:
+            self.color2_button.set_color(state["color2"])
+        if "speed" in state:
+            self.speed_combo.setCurrentIndex(self.speed_combo.findData(state["speed"]))
+        if "reverse" in state:
+            (self.reverse if state["reverse"] else self.forward).setChecked(True)
+        self._update_effect_rows()
 
-    def send_reactive(self):
-        color = [self.reactive_spin_r.value(), self.reactive_spin_g.value(), self.reactive_spin_b.value()]
-        duration = self.reactive_duration.value()
-        self._send_effect(
-            MOUSE_EFFECT_REACTIVE, KBD_EFFECT_REACTIVE,
-            "Reactive Effect", color + [duration],
-        )
+    def _apply_effect(self):
+        device, zone = self.get_selected_device(), self.zone_combo.currentData()
+        effect = self.effect_combo.currentData()
+        if not device or not effect:
+            return
+        args = {"color": self.color_button.color(), "color2": self.color2_button.color(),
+                "speed": self.speed_combo.currentData(), "reverse": self.reverse.isChecked()}
+        self.store.setValue(self._effect_key(device, zone), {"effect": effect, **args})
+        self._apply(lambda: razer.set_effect(device, zone, effect, **args),
+                    f"{EFFECT_LABELS[effect]} applied")
 
-    def create_tab_reset(self):
-        tab = QWidget()
-        layout = QVBoxLayout(tab)
-        btn = QPushButton("Reset Effect")
-        btn.clicked.connect(self.send_reset)
-        layout.addWidget(btn)
-        layout.addStretch()
-        return tab
+    # --- Brightness, DPI, polling rate ---
+    def _brightness_changed(self, value):
+        self.brightness_label.setText(f"{value}%")
+        if not self._loading:
+            self.brightness_timer.start()
 
-    def send_reset(self):
-        self._send_effect(0x00, 0x00, "Reset Effect", [])
+    def _apply_brightness(self):
+        device, zone, value = self.get_selected_device(), self.zone_combo.currentData(), self.brightness.value()
+        if device:
+            self._apply(lambda: razer.set_brightness(device, zone, value), f"Brightness set to {value}%")
+
+    def _apply_dpi(self):
+        device, value = self.get_selected_device(), self.dpi_spin.value()
+        if device:
+            self._apply(lambda: razer.set_dpi(device, value), f"DPI set to {value}")
+
+    def _apply_poll_rate(self):
+        device, rate = self.get_selected_device(), self.poll_combo.currentData()
+        if device and rate:
+            self._apply(lambda: razer.set_poll_rate(device, rate), f"Polling rate set to {rate} Hz")
+
+    # --- Background work ---
+    def _apply(self, func, message):
+        self._generation += 1  # a state read still in flight would undo the change on screen
+        self.worker.submit(func, lambda _, error: self._set_status(error or message, bool(error)))
+
+    def _set_status(self, text, error=False):
+        self.status.setText(text)
+        self.status.setStyleSheet("color: #d93025;" if error else "")
+
+    def closeEvent(self, event):
+        for timer, apply in ((self.brightness_timer, self._apply_brightness), (self.dpi_timer, self._apply_dpi)):
+            if timer.isActive():  # closed right after a change: still apply it
+                timer.stop()
+                apply()
+        self.worker.stop()
+        super().closeEvent(event)

@@ -1,50 +1,42 @@
-"""Safety net tests for main.py — verifies entrypoint error paths."""
+import builtins
+import logging
 
-import sys
 import pytest
-from unittest.mock import patch, MagicMock
+
+import main
 
 
-class TestMainImportFailure:
-    def test_import_error_exits_with_message(self):
-        """ImportError during startup produces a clear error message and sys.exit."""
-        # Remove any cached main module
-        if "main" in sys.modules:
-            del sys.modules["main"]
+@pytest.fixture(autouse=True)
+def log_to_tmp(tmp_path, monkeypatch):
+    monkeypatch.setattr(main, "LOG_PATH", str(tmp_path / "app.log"))
+    yield
+    for handler in logging.getLogger().handlers[:]:
+        if isinstance(handler, logging.FileHandler):
+            logging.getLogger().removeHandler(handler)
+            handler.close()
 
-        # Make PyQt5 import fail
-        original_import = __builtins__.__import__ if hasattr(__builtins__, '__import__') else __import__
 
-        def mock_import(name, *args, **kwargs):
-            if name == "PyQt5.QtWidgets" or name.startswith("PyQt5"):
-                raise ImportError("No module named 'PyQt5'")
-            return original_import(name, *args, **kwargs)
+def test_list(capsys, bus, mouse):
+    bus.add(0xFFF0)
+    assert main.main(["--list"]) == 0
+    out = capsys.readouterr().out
+    assert "[1532:00B9] type=mouse interface=0 firmware=1.0 verified" in out
+    assert "[1532:FFF0] NOT SUPPORTED YET" in out
 
-        with patch("builtins.__import__", side_effect=mock_import), \
-             patch("logging.basicConfig"), \
-             patch("logging.info"), \
-             patch("logging.critical") as mock_critical:
-            with pytest.raises(SystemExit) as exc_info:
-                # Re-exec main.py module body
-                exec(open("main.py").read(), {"__name__": "__test__", "__builtins__": __builtins__})
-            assert "Import error" in str(exc_info.value)
 
-    def test_unexpected_exception_exits_cleanly(self):
-        """Unexpected exception during startup produces sys.exit with error message."""
-        if "main" in sys.modules:
-            del sys.modules["main"]
+def test_list_without_devices(capsys, bus):
+    main.main(["--list"])
+    assert "No Razer devices found." in capsys.readouterr().out
 
-        original_import = __builtins__.__import__ if hasattr(__builtins__, '__import__') else __import__
 
-        def mock_import(name, *args, **kwargs):
-            if name == "PyQt5.QtWidgets":
-                raise RuntimeError("Unexpected crash")
-            return original_import(name, *args, **kwargs)
+def test_missing_dependency_is_explained(monkeypatch):
+    real_import = builtins.__import__
 
-        with patch("builtins.__import__", side_effect=mock_import), \
-             patch("logging.basicConfig"), \
-             patch("logging.info"), \
-             patch("logging.critical") as mock_critical:
-            with pytest.raises(SystemExit) as exc_info:
-                exec(open("main.py").read(), {"__name__": "__test__", "__builtins__": __builtins__})
-            assert "Critical error" in str(exc_info.value)
+    def fail(name, *args, **kwargs):
+        if name.startswith("PyQt6"):
+            raise ImportError("No module named 'PyQt6'")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", fail)
+    with pytest.raises(SystemExit, match="requirements.txt"):
+        main.main([])

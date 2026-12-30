@@ -1,130 +1,150 @@
-"""Safety net tests for razer_ui.py — mocked PyQt5, no real GUI required."""
+"""Settings window with real Qt widgets on the offscreen platform."""
 
-import sys
 import pytest
-from unittest.mock import patch, MagicMock, PropertyMock
 
-# Mock PyQt5 before importing razer_ui
-mock_qt_widgets = MagicMock()
+pytest.importorskip("PyQt6")
+from PyQt6.QtCore import QSettings  # noqa: E402
+from PyQt6.QtWidgets import QApplication  # noqa: E402
 
-# Create mock classes that behave like Qt widgets
-class MockQComboBox:
-    def __init__(self, *a, **kw):
-        self._items = []
-        self._current_index = -1
-
-    def clear(self):
-        self._items = []
-        self._current_index = -1
-
-    def addItem(self, text, data=None):
-        self._items.append((text, data))
-        if self._current_index < 0:
-            self._current_index = 0
-
-    def setCurrentIndex(self, idx):
-        self._current_index = idx
-
-    def currentIndex(self):
-        return self._current_index
-
-    def itemData(self, idx):
-        if 0 <= idx < len(self._items):
-            return self._items[idx][1]
-        return None
-
-mock_qt_widgets.QComboBox = MockQComboBox
-mock_qt_widgets.QMainWindow = type("MockQMainWindow", (), {
-    "__init__": lambda self, *a, **kw: None,
-    "setWindowTitle": lambda self, t: None,
-    "setMinimumSize": lambda self, w, h: None,
-    "setCentralWidget": lambda self, w: None,
-})
-mock_qt_widgets.QWidget = lambda *a, **kw: MagicMock()
-mock_qt_widgets.QVBoxLayout = lambda *a, **kw: MagicMock()
-mock_qt_widgets.QHBoxLayout = lambda *a, **kw: MagicMock()
-mock_qt_widgets.QFormLayout = lambda *a, **kw: MagicMock()
-mock_qt_widgets.QTabWidget = lambda *a, **kw: MagicMock()
-mock_qt_widgets.QLabel = lambda *a, **kw: MagicMock()
-mock_qt_widgets.QSpinBox = lambda *a, **kw: MagicMock(value=MagicMock(return_value=128))
-mock_qt_widgets.QPushButton = lambda *a, **kw: MagicMock()
-mock_qt_widgets.QRadioButton = lambda *a, **kw: MagicMock(isChecked=MagicMock(return_value=True))
-mock_qt_widgets.QMessageBox = MagicMock()
-
-sys.modules["PyQt5"] = MagicMock()
-sys.modules["PyQt5.QtWidgets"] = mock_qt_widgets
-
-from razer_ui import MainWindow
+import razer_common as razer  # noqa: E402
+import razer_ui  # noqa: E402
 
 
-class TestRefreshDevices:
-    def test_refresh_empty_shows_warning(self):
-        """refresh_devices with no devices shows QMessageBox warning."""
-        mock_qt_widgets.QMessageBox.reset_mock()
-        with patch("razer_ui.scan_razer_devices", return_value=[]):
-            win = MainWindow()
-        mock_qt_widgets.QMessageBox.warning.assert_called()
-
-    def test_refresh_populates_combo(self):
-        """refresh_devices with a device populates the combo box."""
-        device = {
-            "name": "Razer Viper", "pid": 0x0078, "type": "mouse",
-            "transaction_id": 0x3F, "interfaces": [{"path": b"/dev/hid0", "interface_number": 0}],
-        }
-        with patch("razer_ui.scan_razer_devices", return_value=[device]):
-            win = MainWindow()
-        assert win.device_combo.currentIndex() == 0
-        assert win.device_combo.itemData(0) is device
+# Kept alive on purpose: if the garbage collector destroys one QSettings while
+# another is syncing, Qt deadlocks on its global lock. The app only ever has one.
+STORES = []
 
 
-class TestGetSelectedDevice:
-    def test_no_index_returns_none(self):
-        """get_selected_device with no items returns None."""
-        with patch("razer_ui.scan_razer_devices", return_value=[]):
-            win = MainWindow()
-        result = win.get_selected_device()
-        assert result is None
+@pytest.fixture(scope="session")
+def qt():
+    return QApplication.instance() or QApplication(["test"])
 
 
-class TestSendEffects:
-    def _make_window_with_device(self, device_type="mouse"):
-        if device_type == "mouse":
-            device = {
-                "name": "Razer Viper", "pid": 0x0078, "type": "mouse",
-                "transaction_id": 0x3F, "interfaces": [{"path": b"/dev/hid0", "interface_number": 0}],
-            }
-        else:
-            device = {
-                "name": "Unknown", "pid": 0xFFFF, "type": "unknown",
-                "transaction_id": 0x00, "interfaces": [],
-            }
-        with patch("razer_ui.scan_razer_devices", return_value=[device]):
-            win = MainWindow()
-        # Mock the QSpinBox values
-        win.static_spin_r = MagicMock(value=MagicMock(return_value=255))
-        win.static_spin_g = MagicMock(value=MagicMock(return_value=0))
-        win.static_spin_b = MagicMock(value=MagicMock(return_value=0))
+@pytest.fixture
+def window(qt, tmp_path):
+    windows = []
+
+    def make():
+        store = QSettings(str(tmp_path / "ui.ini"), QSettings.Format.IniFormat)
+        STORES.append(store)
+        win = razer_ui.MainWindow(store)
+        win.show()
+        windows.append(win)
+        settle(win)
         return win
 
-    def test_send_unsupported_device_shows_warning(self):
-        """Sending to unsupported device type shows warning."""
-        mock_qt_widgets.QMessageBox.reset_mock()
-        win = self._make_window_with_device(device_type="unknown")
-        win.send_static()
-        mock_qt_widgets.QMessageBox.warning.assert_called()
+    yield make
+    for win in windows:
+        win.close()
 
-    def test_send_mouse_success(self):
-        """Sending static effect to mouse device shows success."""
-        mock_qt_widgets.QMessageBox.reset_mock()
-        win = self._make_window_with_device(device_type="mouse")
-        with patch("razer_ui.send_report_to_device", return_value=True):
-            win.send_static()
-        mock_qt_widgets.QMessageBox.information.assert_called()
 
-    def test_send_mouse_failure(self):
-        """Failed send to mouse device shows error."""
-        mock_qt_widgets.QMessageBox.reset_mock()
-        win = self._make_window_with_device(device_type="mouse")
-        with patch("razer_ui.send_report_to_device", return_value=False):
-            win.send_static()
-        mock_qt_widgets.QMessageBox.warning.assert_called()
+def settle(win):
+    for _ in range(5):
+        win.worker.wait()
+        QApplication.processEvents()
+
+
+def pick(combo, data):
+    combo.setCurrentIndex(combo.findData(data))
+    combo.activated.emit(combo.currentIndex())
+
+
+def test_no_device(window, bus):
+    win = window()
+    assert "No Razer device found" in win.empty.text()
+    assert win.pages.currentIndex() == 0
+
+
+def test_unknown_device_shows_its_id(window, bus):
+    bus.add(0xFFF0)
+    assert "1532:FFF0" in window().empty.text()
+
+
+def test_loads_state_without_writing(window, bus, mouse):
+    win = window()
+    assert win.effect_combo.currentData() == "static"
+    assert win.color_button.color() == (10, 20, 30)
+    assert (win.brightness.value(), win.dpi_spin.value(), win.poll_combo.currentData()) == (33, 3200, 1000)
+    assert "Battery 35%" in win.info.text()
+    assert all(report[7] >= 0x80 for _, report in bus.sent)
+
+
+def test_only_supported_controls_are_visible(window, keyboard):
+    win = window()
+    assert not win.dpi_spin.isVisible()
+    assert not win.zone_combo.isVisible()
+    assert win.poll_combo.isVisible()
+    pick(win.effect_combo, "wave")
+    assert win.direction_row.isVisible() and not win.color_button.isVisible()
+    pick(win.effect_combo, "breathing_dual")
+    assert win.color2_button.isVisible() and not win.direction_row.isVisible()
+
+
+def test_changes_reach_the_device(window, mouse):
+    win = window()
+    win.color_button.set_color((1, 2, 3))
+    pick(win.effect_combo, "reactive")
+    pick(win.poll_combo, 500)
+    win.brightness.setValue(50)
+    win._apply_brightness()
+    win.dpi_spin.setValue(1600)
+    win._apply_dpi()
+    settle(win)
+    state = razer.read_state(mouse, "scroll")
+    assert state["effect"] == {"effect": "reactive", "color": (1, 2, 3), "speed": 1}
+    assert (state["poll_rate"], state["brightness"], state["dpi"]) == (500, 50, (1600, 1600))
+
+
+def test_change_made_right_before_closing_is_applied(window, mouse):
+    win = window()
+    win.brightness.setValue(70)
+    win.close()
+    assert razer.get_brightness(mouse, "scroll") == 70
+
+
+def test_errors_are_shown_in_the_window(window, bus, mouse):
+    win = window()
+    bus.open_errors = [OSError("open failed")] * 2
+    pick(win.poll_combo, 500)
+    settle(win)
+    assert "Input Monitoring" in win.status.text()
+
+
+def test_unreachable_device_is_explained(window, bus, mouse):
+    bus.open_errors = [OSError("open failed")] * 100
+    assert "Input Monitoring" in window().status.text()
+
+
+def test_silent_device_is_explained(window, bus, mouse):
+    bus.statuses = [0x04] * 1000
+    assert "did not answer" in window().status.text()
+
+
+def test_effect_is_remembered_when_the_device_cannot_report_it(window, bus):
+    bus.add(0x0046)  # Mamba Tournament Edition: older protocol without read-back
+    win = window()
+    win.color_button.set_color((9, 8, 7))
+    pick(win.effect_combo, "breathing")
+    settle(win)
+    again = window()
+    assert again.effect_combo.currentData() == "breathing"
+    assert again.color_button.color() == (9, 8, 7)
+
+
+def test_switching_devices(window, mouse, keyboard):
+    win = window()
+    for i in range(win.device_combo.count()):
+        win.device_combo.setCurrentIndex(i)
+        win.device_combo.activated.emit(i)
+        settle(win)
+        assert win.dpi_spin.isVisible() == ("dpi" in win.get_selected_device()["spec"])
+
+
+def test_every_known_device_can_be_shown(window, bus):
+    win = window()
+    for pid, spec in razer.DEVICES.items():
+        bus.entries.clear()
+        bus.add(pid, interfaces=(spec.get("interface") or 0,))
+        win.refresh_devices()
+        settle(win)
+        assert win.get_selected_device()["pid"] == pid

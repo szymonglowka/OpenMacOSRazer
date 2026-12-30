@@ -15,7 +15,6 @@ DEFAULTS = {
     "low_battery_threshold": 20,
     "low_battery_notify": True,
     "display_mode": "icon_percent",  # icon_percent | percent_only | icon_only
-    "launch_at_login": False,
 }
 
 SETTING_TYPES = {
@@ -23,10 +22,22 @@ SETTING_TYPES = {
     "low_battery_threshold": int,
     "low_battery_notify": bool,
     "display_mode": str,
-    "launch_at_login": bool,
 }
 
 VALID_DISPLAY_MODES = {"icon_percent", "percent_only", "icon_only"}
+RANGES = {"poll_interval": (60, 3600), "low_battery_threshold": (1, 100)}
+
+
+def _check(key, value):
+    """Raise TypeError or ValueError unless `value` is valid for `key`."""
+    expected = SETTING_TYPES[key]
+    if type(value) is not expected:  # bool is an int, so isinstance() is too lax
+        raise TypeError(f"Setting '{key}' requires {expected.__name__}, got {type(value).__name__}")
+    if key == "display_mode" and value not in VALID_DISPLAY_MODES:
+        raise ValueError(f"Invalid display mode: {value!r}")
+    low, high = RANGES.get(key, (None, None))
+    if low is not None and not low <= value <= high:
+        raise ValueError(f"Setting '{key}' must be between {low} and {high}")
 
 
 class Settings:
@@ -44,16 +55,12 @@ class Settings:
             if isinstance(saved, dict):
                 for key in DEFAULTS:
                     if key in saved:
-                        val = saved[key]
-                        expected_type = SETTING_TYPES.get(key)
-                        if expected_type and not isinstance(val, expected_type):
-                            logger.warning("Setting '%s' has wrong type %s, using default",
-                                           key, type(val).__name__)
+                        try:
+                            _check(key, saved[key])
+                        except (TypeError, ValueError) as e:
+                            logger.warning("%s; using default", e)
                             continue
-                        if key == "display_mode" and val not in VALID_DISPLAY_MODES:
-                            logger.warning("Setting 'display_mode' has invalid value '%s', using default", val)
-                            continue
-                        self._data[key] = val
+                        self._data[key] = saved[key]
                 logger.info("Settings loaded from %s", CONFIG_FILE)
             else:
                 logger.warning("Settings file has invalid structure, using defaults")
@@ -88,12 +95,6 @@ class Settings:
     def set(self, key, value):
         if key not in SETTING_TYPES:
             raise ValueError(f"Unknown setting key: {key!r}")
-        expected_type = SETTING_TYPES[key]
-        if expected_type is bool and isinstance(value, int) and not isinstance(value, bool):
-            raise TypeError(f"Setting '{key}' requires bool, got int")
-        if not isinstance(value, expected_type):
-            raise TypeError(f"Setting '{key}' requires {expected_type.__name__}, got {type(value).__name__}")
-        if key == "display_mode" and value not in VALID_DISPLAY_MODES:
-            raise ValueError(f"Invalid display mode: {value!r}")
+        _check(key, value)
         self._data[key] = value
         self.save()

@@ -1,0 +1,22 @@
+name: Device problem or request
+description: A device is missing, or something about it does not work
+body:
+  - type: textarea
+    id: list
+    attributes:
+      label: Output of `python3 main.py --list`
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What did you do, and what happened?
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: Run `python3 main.py --debug`, repeat the problem, and paste the terminal output.
+      render: text

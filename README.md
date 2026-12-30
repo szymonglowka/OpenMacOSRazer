@@ -1,253 +1,195 @@
-<h1 align="center">
-  <br>
-  Open Razer macOS
-  <br>
-</h1>
+<div align="center">
 
-<p align="center">
-  <strong>Community-driven macOS utility for Razer peripherals</strong><br>
-  Battery monitoring, RGB control, and HID communication for 250+ devices
-</p>
+<img src="resources/AppIcon.iconset/icon_128x128@2x.png" width="112" alt="">
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License"></a>
-  <img src="https://img.shields.io/badge/platform-macOS-lightgrey.svg" alt="Platform">
-  <img src="https://img.shields.io/badge/python-3.8+-3776AB.svg" alt="Python">
-  <img src="https://img.shields.io/badge/devices-250+-green.svg" alt="Devices">
-  <img src="https://img.shields.io/badge/tests-178%20passing-brightgreen.svg" alt="Tests">
-</p>
+# Open Razer macOS
 
----
+**Your Razer gear on a Mac, without Razer Synapse.**<br>
+Battery level in the menu bar, plus lighting, DPI and polling rate in one small window.
 
-## How the Battery Indicator Works
+[![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
+[![CI](https://github.com/szymonglowka/OpenMacOSRazer/actions/workflows/ci.yml/badge.svg)](https://github.com/szymonglowka/OpenMacOSRazer/actions/workflows/ci.yml)
+![Platform: macOS](https://img.shields.io/badge/platform-macOS-lightgrey.svg)
+![Python 3.10+](https://img.shields.io/badge/python-3.10+-3776AB.svg)
+![Devices: 284](https://img.shields.io/badge/devices-284-44D62C.svg)
 
-*Your teacher explains every battery state, step by step.*
+[Get started](#get-started) · [Battery app](#battery-in-the-menu-bar) · [Device settings](#lighting-and-device-settings) · [Supported devices](#supported-devices) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
 
-<p align="center">
-<img src="resources/comics/comic-1-rarely-charged.svg" alt="Lesson 1: Critical Battery - Battery at 3% turns red, teacher explains charging urgency" width="100%">
-</p>
+<img src="docs/settings-window.png" width="460" alt="Settings window showing effect, color, brightness, DPI and polling rate of a Basilisk V3 X HyperSpeed">
 
-<p align="center">
-<img src="resources/comics/comic-2-medium-to-well-done.svg" alt="Lesson 2: Battery Levels - Teacher shows low orange, medium yellow-green, and full green states" width="100%">
-</p>
+</div>
 
-<p align="center">
-<img src="resources/comics/comic-3-missing-moustery.svg" alt="Lesson 3: Mouse Disconnected - Gray icon, fast 30-second polling, then reconnection" width="100%">
-</p>
+## Get started
 
-<p align="center">
-<img src="resources/comics/comic-4-lightning-bolts.svg" alt="Lesson 4: Charging Indicators - Orange bolt under 30%, white bolt above 30%, no bolt at 100%" width="100%">
-</p>
-
----
-
-## What It Does
-
-Open Razer macOS gives you native macOS control over your Razer peripherals without Razer Synapse. The **battery menu bar app** lives in your menu bar and keeps you informed about your wireless mouse's charge level with color-coded icons and smart polling. The **RGB control GUI** lets you set lighting effects on mice and keyboards.
-
----
-
-## Battery Menu Bar App
-
-The star of the show. A lightweight [rumps](https://github.com/jaredks/rumps)-based menu bar app that monitors your wireless Razer mouse battery.
-
-### Install the Standalone App (Recommended)
-
-1. Download **`Razer-Battery-v1.0.0-macOS.zip`** from [Releases](../../releases)
-2. Extract and drag **Razer Battery.app** to `/Applications`
-3. Right-click the app > **Open** (required first time for unsigned apps)
-4. Optional: Add to **System Settings > General > Login Items** for auto-start
-
-### Battery States
-
-The menu bar icon changes color and shape based on your battery level:
-
-| State | Battery | Icon | Color | Description |
-|-------|---------|------|-------|-------------|
-| **Critical** | 0 -- 10% | Single partial segment | Red | Time to charge immediately |
-| **Low** | 11 -- 30% | One full segment | Orange | Charge soon |
-| **Medium** | 31 -- 60% | Two segments | Orange + Yellow-Green | Comfortable range |
-| **Full** | 61 -- 100% | Three segments | Green | Fully operational |
-| **Charging** (low) | Any, charging <=30% | Lightning bolt | Orange bolt | Plugged in, still low |
-| **Charging** (high) | Any, charging >30% | Lightning bolt | Green + White bolt | Plugged in, charging well |
-| **Disconnected** | -- | Empty outline | Gray | Mouse not found |
-
-### Smart Polling
-
-- **Normal**: Checks battery every 5 minutes (configurable: 1, 5, 10, or 15 min)
-- **Disconnected**: Switches to fast 30-second polling until your mouse reconnects
-- **Wake**: Waits 2 seconds after sleep/wake for USB re-enumeration, then refreshes
-- **Staleness guard**: Forces a re-scan if no successful read in 10+ minutes
-
-### Settings
-
-Configurable from the menu bar dropdown. Settings persist to `~/.config/razer-battery/settings.json`.
-
-| Setting | Default | Options |
-|---------|---------|---------|
-| Poll interval | 5 min | 1, 5, 10, 15 minutes |
-| Low battery threshold | 20% | 10%, 15%, 20% |
-| Low battery notification | On | On / Off |
-| Display mode | Icon + % | Icon + %, % only, Icon only |
-| Launch at login | Off | On / Off |
-
----
-
-## RGB Control GUI
-
-A PyQt5 interface for setting LED effects on Razer mice and keyboards.
+You need a Mac and Python 3.10 or newer.
 
 ```bash
-python3 main.py
-```
-
-**Supported effects**: Static color, Breathing, Wave, Reactive
-
-Each effect has configurable parameters (color, speed, direction) through an intuitive tabbed interface.
-
----
-
-## Quick Start (From Source)
-
-### Prerequisites
-
-> **Important**: Razer's DriverKit extensions claim exclusive HID access. Uninstall them first:
-> ```bash
-> sudo systemextensionsctl uninstall R2H967U7J8 com.razer.appengine.driver
-> sudo systemextensionsctl uninstall R2H967U7J8 com.razer.appengine.virtual.driver
-> ```
-
-- macOS (tested on recent versions)
-- Python 3.8+
-- [Homebrew](https://brew.sh)
-
-### Setup
-
-```bash
-# Install system dependency
-brew install hidapi
-
-# Clone the repository
-git clone https://github.com/ForestApps/OpenMacOSRazer.git
+git clone https://github.com/szymonglowka/OpenMacOSRazer.git
 cd OpenMacOSRazer
-
-# Create virtual environment
 python3 -m venv venv
 source venv/bin/activate
-
-# Install Python dependencies
 pip install -r requirements.txt
 ```
 
-### Run
+Then start what you need:
+
+| Command | What it does |
+|---|---|
+| `python3 razer_battery_tray.py` | Battery level in the menu bar |
+| `python3 main.py` | Lighting, DPI and polling rate |
+| `python3 main.py --list` | Lists connected Razer devices |
+
+If macOS asks, allow **Input Monitoring** for your terminal in **System Settings > Privacy & Security**.
+You do not need to remove Razer's drivers.
+
+<details>
+<summary><b>Build a standalone battery app</b></summary>
+
+<br>
+
+There is no ready-made download yet, but you can build the app yourself with Python from
+[python.org](https://www.python.org/downloads/macos/) or [Homebrew](https://brew.sh):
 
 ```bash
-# Battery menu bar app
-python3 razer_battery_tray.py
-
-# RGB control GUI
-python3 main.py
+./scripts/build-release.sh
 ```
 
-> **Note**: Grant **Input Monitoring** permission to your terminal in **System Settings > Privacy & Security** if you encounter HID access errors.
+Drag **Razer Battery.app** from `dist` to `/Applications`. To start it with your Mac, choose
+**Settings > Launch at Login** in its menu.
 
----
+</details>
 
-## Supported Devices
+## Battery in the menu bar
 
-Over **250 Razer devices** supported via [OpenRazer](https://github.com/openrazer/openrazer) hardware definitions:
+The icon shows how much charge is left. With several wireless devices, it shows the one that needs charging first,
+and the menu lists them all.
+
+| Icon | State | Battery | What it means |
+|:---:|---|---|---|
+| <img src="resources/battery_icons/battery_full.png" height="22" alt="Green, three segments"> | **Full** | 61–100% | All good |
+| <img src="resources/battery_icons/battery_medium.png" height="22" alt="Yellow-green, two segments"> | **Medium** | 31–60% | Comfortable range |
+| <img src="resources/battery_icons/battery_low.png" height="22" alt="Orange, one segment"> | **Low** | 11–30% | Charge soon |
+| <img src="resources/battery_icons/battery_critical.png" height="22" alt="Red, partial segment"> | **Critical** | 0–10% | Charge now |
+| <img src="resources/battery_icons/battery_charging_low.png" height="22" alt="Orange bolt"> | **Charging** | up to 30% | Plugged in, still low |
+| <img src="resources/battery_icons/battery_charging.png" height="22" alt="White bolt"> | **Charging** | above 30% | Plugged in, charging well |
+| <img src="resources/battery_icons/battery_disconnected.png" height="22" alt="Gray outline"> | **Disconnected** | – | No device found |
+
+<details>
+<summary><b>The same thing, explained by a teacher in four comics</b></summary>
+
+<br>
+
+<img src="resources/comics/comic-1-rarely-charged.svg" width="100%" alt="Lesson 1: Critical battery. At 3% the icon turns red and the teacher explains why to charge now">
+<img src="resources/comics/comic-2-medium-to-well-done.svg" width="100%" alt="Lesson 2: Battery levels. Low is orange, medium is yellow-green, full is green">
+<img src="resources/comics/comic-3-missing-moustery.svg" width="100%" alt="Lesson 3: Mouse disconnected. The icon turns gray and the app checks every 30 seconds until it is back">
+<img src="resources/comics/comic-4-lightning-bolts.svg" width="100%" alt="Lesson 4: Charging. Orange bolt up to 30%, white bolt above">
+
+</details>
+
+**When it checks.** Every 5 minutes, every 30 seconds while no device is connected, and right after your Mac wakes up.
+A sleeping mouse keeps its last known level for an hour.
+
+**What you can change.** Everything is in the app's menu, under **Settings**:
+
+| Setting | Default | Options |
+|---|---|---|
+| Check every | 5 minutes | 1, 5, 10 or 15 minutes |
+| Low battery alert | 20% | Off, 10%, 15% or 20% |
+| Menu bar display | Icon + percentage | Icon + percentage, percentage only, icon only |
+| Launch at login | Off | On, off |
+
+## Lighting and device settings
+
+`python3 main.py` opens a window that shows only what your device supports. Changes apply at once.
+
+- **Effects:** static, breathing (one color, two colors or random), spectrum, wave, reactive, or off
+- **Brightness** for each lighting zone
+- **DPI** and **polling rate**
+- **Battery level** and firmware version
+
+## Supported devices
+
+The app knows **284 Razer devices** from [OpenRazer](https://github.com/openrazer/openrazer) hardware definitions:
+243 with lighting, 86 with battery, 109 with DPI and 125 with polling rate.
 
 | Category | Examples |
-|----------|---------|
-| **Mice** | DeathAdder (Chroma, Elite, V2-V4), Basilisk (V2, V3, Ultimate), Viper (Ultimate, Mini, 8K), Naga (Trinity, Pro, X), Mamba, Orochi |
-| **Keyboards** | BlackWidow (Chroma, Elite, V3, V4), Huntsman (Elite, Mini, V2), Ornata, Cynosa, DeathStalker |
-| **Laptops** | Blade Stealth, Blade 14/15/17 (various years) |
-| **Headsets** | Kraken 7.1, Kraken Ultimate, Kraken Kitty |
-| **Accessories** | Firefly, Goliathus, Mouse Bungees, Headset Stands, Charging Pads |
+|---|---|
+| **Mice** | DeathAdder, Basilisk, Viper, Naga, Cobra, Mamba, Orochi |
+| **Keyboards** | BlackWidow, Huntsman, Ornata, Cynosa, DeathStalker |
+| **Keypads** | Tartarus, Orbweaver, Nostromo |
+| **Laptops** | Blade and Blade Stealth |
+| **Headsets** | Kraken |
+| **Accessories** | Firefly, Goliathus, mouse docks, headset stands |
 
-*While definitions for all devices are included, specific feature support (e.g. unique matrix effects) may vary. Battery monitoring targets wireless mice.*
-
----
-
-## How It Works
-
-```
-                    +------------------+
-                    |   Menu Bar App   |
-                    |  (rumps / PyQt5) |
-                    +--------+---------+
-                             |
-                    +--------v---------+
-                    |   razer_common   |
-                    |  Protocol Layer  |
-                    +--------+---------+
-                             |
-                    +--------v---------+
-                    |      hidapi      |
-                    |  HID over USB    |
-                    +--------+---------+
-                             |
-                    +--------v---------+
-                    |   Razer Device   |
-                    |   (VID: 0x1532)  |
-                    +------------------+
-```
-
-**Protocol**: 90-byte HID feature reports with CRC validation. Battery queries use command class `0x07` with per-device transaction IDs. Responses are validated, retried across interfaces on failure, and converted from raw 0-255 values to 0-100% percentages.
-
-**Error Recovery**: Exponential backoff on repeated failures, per-interface retry logic, and interface preference tracking that remembers the last working interface.
-
----
-
----
+> [!NOTE]
+> Tested on real hardware so far: **Basilisk V3 X HyperSpeed** and **BlackWidow V4 Pro**. The other devices use
+> OpenRazer's definitions and should work, but nobody has confirmed them here yet. If you own one,
+> [tell us how it went](https://github.com/szymonglowka/OpenMacOSRazer/issues/new/choose).
 
 ## Troubleshooting
 
-**Menu bar shows a warning icon instead of battery percentage?**
+**The menu bar shows ⚠️, or the window says the device cannot be opened**
 
-1. **Remove Razer drivers** -- they claim exclusive HID access:
-   ```bash
-   sudo systemextensionsctl uninstall R2H967U7J8 com.razer.appengine.driver
-   sudo systemextensionsctl uninstall R2H967U7J8 com.razer.appengine.virtual.driver
-   ```
-2. **Enable Input Monitoring**: System Settings > Privacy & Security > Input Monitoring > enable Razer Battery
-3. **Relaunch** the app
-4. **Check logs**: `~/Library/Logs/razer-battery-tray.log` for `open failed` HID errors
+1. Open **System Settings > Privacy & Security > Input Monitoring** and allow your terminal or Razer Battery.
+2. Quit the app and start it again.
+3. Update the dependencies: `pip install --upgrade -r requirements.txt`
 
----
+**The device is not on the list**
+
+Run `python3 main.py --list`. If it says `NOT SUPPORTED YET`, open an issue with that output.
+
+**Something else**
+
+Run `python3 main.py --debug` and open an issue with the output. Logs are in `~/Library/Logs`:
+`razer-battery-tray.log` and `open_razer_macos_control_app.log`.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Battery app<br>(rumps)"] --> C["razer_common<br>device access"]
+    B["Settings window<br>(PyQt6)"] --> C
+    C --> D["razer_protocol<br>90-byte reports"]
+    C --> E["razer_devices<br>284 definitions"]
+    C --> F["hidapi"] --> G["Razer device"]
+```
+
+The apps talk to the device over USB with 90-byte HID feature reports. Every answer must carry a success status and a
+correct checksum, or it is ignored. Devices are opened in shared mode, so other software can use them at the same time.
+The apps do not use the network and do not read your keystrokes.
+
+Device definitions are generated from OpenRazer, so new devices can be added by running one script:
+
+```bash
+python3 scripts/sync_openrazer.py path/to/openrazer
+```
 
 ## Roadmap
 
-- Fine-tune matrix effects for advanced keyboards
-- Key remapping and macro support
-- Auto-sync device definitions with upstream OpenRazer
+- Ready-to-download app
+- Per-key lighting on keyboards
+- Key remapping and macros
 
----
+The full list, with audit results, is in [docs/AUDIT.md](docs/AUDIT.md). Past changes are in [changes.md](changes.md).
 
 ## Contributing
 
-Contributions welcome! Here's how you can help:
+Contributions are welcome!
 
-- **Test**: Report which devices work and which need tweaks
-- **Code**: Submit PRs for new features or bug fixes
-- **Reverse engineer**: Help decode protocols for unsupported features
+- **Test:** report which devices work and which need tweaks
+- **Code:** send a pull request with a feature or a fix
+- **Reverse engineer:** help decode protocols of unsupported features
 
 ```bash
-# Run the test suite
-python3 -m pytest tests/ -v
+pip install -r requirements-dev.txt
+pytest          # no Razer device needed
+ruff check .
 ```
-
-1. Fork the repository
-2. Create a feature branch
-3. Submit a Pull Request
-
----
 
 ## Credits
 
-Built on the shoulders of the **[OpenRazer](https://github.com/openrazer/openrazer)** project -- huge thanks for their extensive reverse engineering and hardware definitions that power device support in this application.
-
----
+Built on the shoulders of the **[OpenRazer](https://github.com/openrazer/openrazer)** project. Huge thanks for their
+extensive reverse engineering and the hardware definitions that power device support in this app.
 
 ## License
 
