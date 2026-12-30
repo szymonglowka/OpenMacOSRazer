@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.5.2
 
 - The blue wave on the keyboard moves smoothly, with 20 pictures a second instead of 2 or 3.
 - Less work for the Mac: blinking needs about a quarter of the processor time, and the app reads its files only after a
