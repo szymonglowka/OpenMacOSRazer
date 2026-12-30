@@ -639,7 +639,11 @@ class MainWindow(QMainWindow):
 
     def _wait_for_app_profile(self, tries=8):
         """This window has just replaced a game with its own profile: show the normal settings once they are back."""
-        if not razer_state.is_switched() or not tries:
+        if not razer_state.is_switched():
+            return
+        if not tries:  # the menu bar app is not running
+            devices = self._devices()
+            self.worker.submit(lambda: razer_state.end_app_profile(devices), lambda *_: self._load_state())
             return
 
         def look():

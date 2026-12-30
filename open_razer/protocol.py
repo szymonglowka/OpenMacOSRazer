@@ -215,10 +215,10 @@ def get_dpi_report(tid, store=0) -> bytes:
     return construct_razer_report(tid, 0x04, 0x85, 0x07, [store])
 
 
-def set_dpi_report(tid, x, y) -> bytes:
+def set_dpi_report(tid, x, y, store=VARSTORE) -> bytes:
     x, y = _clamp(x, 100, 50000), _clamp(y, 100, 50000)
     return construct_razer_report(tid, 0x04, 0x05, 0x07,
-                                  [VARSTORE, x >> 8, x & 0xFF, y >> 8, y & 0xFF, 0, 0])
+                                  [store, x >> 8, x & 0xFF, y >> 8, y & 0xFF, 0, 0])
 
 
 def get_dpi_stages_report(tid) -> bytes:

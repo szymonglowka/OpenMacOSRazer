@@ -554,14 +554,16 @@ def get_dpi(device: dict):
     return None if args is None else (args[1] << 8 | args[2], args[3] << 8 | args[4])
 
 
-def set_dpi(device: dict, x: int, y: int = None):
+def set_dpi(device: dict, x: int, y: int = None, live=False):
+    """`live` keeps the value out of the memory of the device, if it supports that."""
     dpi = _spec(device).get("dpi")
     if dpi is None:
         raise RazerError(f"{device['name']} has no DPI setting.")
     y = x if y is None else y
     if not (100 <= x <= dpi["max"] and 100 <= y <= dpi["max"]):
         raise RazerError(f"DPI must be between 100 and {dpi['max']}.")
-    send(device, [protocol.set_dpi_report(dpi["tid"], x, y)], "set_dpi")
+    store = 0 if live and dpi["store"] == 0 else protocol.VARSTORE
+    send(device, [protocol.set_dpi_report(dpi["tid"], x, y, store)], "set_dpi")
 
 
 def get_dpi_stages(device: dict):

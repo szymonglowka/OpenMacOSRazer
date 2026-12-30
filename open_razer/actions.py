@@ -21,6 +21,8 @@ logger = logging.getLogger(__name__)
 KINDS = {"app": "Open", "shortcut": "Run shortcut", "text": "Paste"}
 _COMBINATIONS = ("⌃⌥⇧", "⌃⌥⌘", "⌃⇧⌘", "⌥⇧⌘")
 SLOTS = [(signs, f"F{number}") for signs in _COMBINATIONS for number in range(13, 21)]
+ACTION_SLOTS = 27  # the last five belong to signals, see keyboard_show.py
+_SLOT_NAMES = [str(slot) for slot in range(ACTION_SLOTS)]
 _CARBON_MODIFIERS = {"⌘": 0x0100, "⇧": 0x0200, "⌥": 0x0800, "⌃": 0x1000}
 PASTE_DELAY = 150  # milliseconds that the app gets to put the text on the clipboard
 
@@ -47,18 +49,23 @@ def _paste_steps(slot):
 def load() -> dict:
     """{slot: action}, without damaged entries"""
     result = {}
-    for slot, action in state.load()["actions"].items():
-        if slot.isdecimal() and int(slot) < len(SLOTS) and action.get("kind") in KINDS \
-                and isinstance(action.get("value"), str) and not action["value"].startswith("-"):
-            result[int(slot)] = action
+    for name, action in state.load()["actions"].items():
+        if name in _SLOT_NAMES and _valid(action) and type(action.get("pid")) is int \
+                and type(action.get("button")) is int:
+            result[int(name)] = action
     return result
+
+
+def _valid(action) -> bool:
+    return isinstance(action, dict) and action.get("kind") in list(KINDS) and isinstance(action.get("value"), str) \
+        and bool(action["value"].strip()) and not action["value"].startswith("-") \
+        and isinstance(action.get("name", ""), str)
 
 
 def find(device, button, function):
     """The action a button starts, or None."""
-    for slot, action in load().items():
-        if (action.get("pid"), action.get("button")) == (device["pid"], button) \
-                and _starts(slot, function):
+    for action in load().values():
+        if (action["pid"], action["button"], action.get("function")) == (device["pid"], button, function.hex()):
             return action
     return None
 
@@ -70,33 +77,43 @@ def describe(action) -> str:
 def texts(device, functions) -> dict:
     """{button: what it does}, for the window"""
     result = {button: onboard.describe(function) for button, function in functions.items()}
-    for slot, action in load().items():
-        function = functions.get(action.get("button")) if action.get("pid") == device["pid"] else None
-        if function and _starts(slot, function):
-            result[action["button"]] = describe(action)
+    for action in load().values():
+        button = action["button"]
+        if action["pid"] == device["pid"] and button in functions and functions[button].hex() == action.get("function"):
+            result[button] = describe(action)
     return result
 
 
-def _starts(slot, function):
-    return function == _function(slot) or function[0] in onboard.MACROS
+def _public(action):
+    return {key: action.get(key, "") for key in ("kind", "value", "name")}
+
+
+def _slot(device, button, borrowed=False):
+    used = load()
+    mine = [s for s, a in used.items() if (a["pid"], a["button"], bool(a.get("borrowed"))) ==
+            (device["pid"], button, borrowed)]
+    free = [s for s in range(ACTION_SLOTS) if s not in used]
+    if not mine and not free:
+        raise RazerError(f"All {ACTION_SLOTS} Mac actions are in use.")
+    return (mine or free)[0]
+
+
+def _remember(slot, action, device, button, function, **extra):
+    with state._change() as data:
+        data["actions"][str(slot)] = {**_public(action), "pid": device["pid"], "button": button,
+                                      "function": function.hex(), **extra}
 
 
 def assign(device, button, action):
     """Let a button start an action: {"kind", "value", "name"}."""
-    if not action["value"].strip() or action["value"].startswith("-"):
+    if not _valid(action):
         raise RazerError("Choose what the button should do first.")
-    used = load()
-    slot = next((s for s, a in used.items() if (a.get("pid"), a.get("button")) == (device["pid"], button)), None)
-    if slot is None:
-        slot = next((s for s in range(len(SLOTS)) if s not in used), None)
-    if slot is None:
-        raise RazerError(f"All {len(SLOTS)} Mac actions are in use.")
+    slot = _slot(device, button)
     if action["kind"] == "text" and onboard.layout(device)["macros"]:
         onboard.assign_macro(device, button, _paste_steps(slot))
     else:
         onboard.assign(device, button, _function(slot))
-    with state._change() as data:
-        data["actions"][str(slot)] = {**action, "pid": device["pid"], "button": button}
+    _remember(slot, action, device, button, onboard.read(device, button))
 
 
 def forget(device, button=None):
@@ -104,6 +121,54 @@ def forget(device, button=None):
     with state._change() as data:
         data["actions"] = {slot: a for slot, a in data["actions"].items()
                            if a.get("pid") != device["pid"] or button not in (None, a.get("button"))}
+
+
+def end_borrowed(pid):
+    """Drop the actions that only the profile of an app needed."""
+    if any(a.get("borrowed") for a in load().values()):
+        with state._change() as data:
+            data["actions"] = {slot: a for slot, a in data["actions"].items()
+                               if a.get("pid") != pid or not a.get("borrowed")}
+
+
+# Which combination a button sends depends on the free slots, so profiles save the action itself.
+
+def with_actions(device, buttons) -> dict:
+    """Add the actions to what onboard.capture() returned."""
+    for name, entry in buttons.items():
+        action = find(device, int(name, 16), bytes.fromhex(entry["function"]))
+        if action:
+            entry["action"] = _public(action)
+    return buttons
+
+
+def restore(device, buttons, temporary=False) -> list:
+    """onboard.restore() for buttons that may have actions. -> changed buttons"""
+    known = onboard.all_buttons(device)
+    wanted = {int(name, 16): entry["action"] for name, entry in buttons.items() if _valid(entry.get("action"))}
+    wanted = {button: action for button, action in wanted.items() if button in known}
+    plain = {name: {"keep": True, **entry} if int(name, 16) in wanted else entry for name, entry in buttons.items()}
+    changed = onboard.restore(device, plain, temporary)
+    stored = onboard.read_many(device, list(wanted))
+    for button, action in wanted.items():
+        now = find(device, button, stored[button])
+        if now and _public(now) == _public(action):
+            continue
+        if not temporary:
+            assign(device, button, action)
+        elif action["kind"] == "text" and onboard.layout(device)["macros"]:
+            logger.info("Button %#x: pasting needs a macro that is not in the device", button)
+            continue
+        else:
+            slot = _slot(device, button, borrowed=True)
+            _remember(slot, action, device, button, _function(slot), borrowed=True)
+            onboard.use(device, button, _function(slot))
+        changed.append(button)
+    if not temporary:
+        with state._change() as data:  # the other buttons have no action any more
+            data["actions"] = {slot: a for slot, a in data["actions"].items()
+                               if a.get("pid") != device["pid"] or a.get("button") in wanted}
+    return changed
 
 
 # --- Running -------------------------------------------------------------------------
@@ -128,26 +193,63 @@ def app_info(path):
         raise RazerError("This is not an app.") from e
 
 
-def _clipboard(text=None):
-    """Read the text on the clipboard, or replace it."""
-    from AppKit import NSPasteboard, NSPasteboardTypeString
-    board = NSPasteboard.generalPasteboard()
-    if text is None:
-        return board.stringForType_(NSPasteboardTypeString)
+def _clipboard():
+    from AppKit import NSPasteboard
+    return NSPasteboard.generalPasteboard()
+
+
+def _copy(text):
+    from AppKit import NSPasteboardTypeString
+    board = _clipboard()
     board.clearContents()
     board.setString_forType_(text, NSPasteboardTypeString)
-    return None
+    return board.changeCount()
+
+
+def _clipboard_items() -> list:
+    """Everything on the clipboard, also pictures and formatted text."""
+    from AppKit import NSPasteboardItem
+    items = []
+    for old in _clipboard().pasteboardItems() or []:
+        item = NSPasteboardItem.alloc().init()
+        for kind in old.types():
+            data = old.dataForType_(kind)
+            if data is not None:
+                item.setData_forType_(data, kind)
+        items.append(item)
+    return items
+
+
+class _Paste:
+    """Puts a text on the clipboard for a moment."""
+    before, change = None, None
+
+    @classmethod
+    def start(cls, text, later):
+        if cls.before is None or cls.change != _clipboard().changeCount():  # else it still holds our last text
+            cls.before = _clipboard_items()
+        cls.change = change = _copy(text)
+        later(1.5, cls.end, change)
+
+    @classmethod
+    def end(cls, change):
+        if change != cls.change:
+            return  # a newer text is being pasted
+        if _clipboard().changeCount() == change:  # nobody copied anything since
+            _clipboard().clearContents()
+            if cls.before:
+                _clipboard().writeObjects_(cls.before)
+        cls.before = None
 
 
 def run(action, later):
     """Do it. Main thread only; `later(seconds, func, *args)` calls a function there again."""
     kind, value = action["kind"], action["value"]
     if kind == "text":
-        old = _clipboard()
-        _clipboard(value)
-        pasted = onboard.ONBOARD.get(action.get("pid"), {}).get("macros")
-        if pasted and old is not None:  # a mouse cannot press ⌘V afterwards, so the text stays
-            later(1.5, lambda: _clipboard() == value and _clipboard(old))
+        if onboard.ONBOARD.get(action.get("pid"), {}).get("macros"):
+            _Paste.start(value, later)
+        else:  # a mouse cannot press ⌘V afterwards, so the text stays
+            _copy(value)
         return
     command = ["/usr/bin/open", "-b", value] if kind == "app" else ["/usr/bin/shortcuts", "run", value]
     subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

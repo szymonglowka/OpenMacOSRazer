@@ -48,6 +48,10 @@ def layout(device):
     return ONBOARD.get(device["pid"])
 
 
+class UnknownMacro(RazerError):
+    """A macro that works in the device but that this app cannot show."""
+
+
 def _function(category, *data) -> bytes:
     return bytes([category, len(data), *data, *[0] * (5 - len(data))])
 
@@ -164,7 +168,15 @@ def assign(device, button, function: bytes):
     old = read(device, button)
     if old != function:
         _write(device, button, function)
-        _discard_macro(device, button, old)
+        if not (function[0] in MACROS and function[2:4] == old[2:4]):  # else it is still in use
+            _discard_macro(device, button, old)
+
+
+def use(device, button, function: bytes):
+    """Use a function without storing it, until end_use() or until the device is reconnected."""
+    _check_button(device, button)
+    if read(device, button, LIVE) != function:
+        _write(device, button, function, LIVE)
 
 
 def end_use(device, wanted=None):
@@ -186,15 +198,17 @@ def capture(device) -> dict:
         if function[0] in MACROS:
             try:
                 entry["steps"] = [list(step) for step in read_macro(device, function)]
-            except RazerError as e:
-                logger.warning("Macro of button %#x is not saved: %s", button, e)
-                continue
+            except UnknownMacro:  # restore() leaves this button alone
+                entry["keep"] = True
         result[f"{button:03X}"] = entry
     return result
 
 
 def _saved(entry):
-    """(function, macro steps or None) of a captured entry. Raises ValueError if it is damaged."""
+    """(function, macro steps or None) of a captured entry, None to leave the button alone.
+    Raises ValueError if it is damaged."""
+    if entry.get("keep"):
+        return None
     function = bytes.fromhex(entry["function"])
     if len(function) != 7:
         raise ValueError("wrong length")
@@ -213,7 +227,12 @@ def restore(device, saved: dict, temporary=False) -> list:
             wanted[button] = _saved(entry)
     now, changed = read_many(device, known, LIVE if temporary else STORED), []
     for button in known:
-        function, steps = wanted.get(button, (factory(device, button), None))
+        saved_function = wanted.get(button, (factory(device, button), None))
+        if saved_function is None:
+            if not temporary:
+                continue
+            saved_function = read(device, button), None
+        function, steps = saved_function
         if steps is not None:
             stored = read(device, button) if temporary else now[button]
             if stored[0] in MACROS and finish_steps(read_macro(device, stored)) == finish_steps(steps):
@@ -331,13 +350,13 @@ def _macro_size(device, macro_id) -> int:
 def _read_macro(device, macro_id) -> bytes:
     size, data = _macro_size(device, macro_id), b""
     if size > MAX_MACRO_BYTES:
-        raise RazerError("This macro is too long to show here.")
+        raise UnknownMacro("This macro is too long to show here.")
     while len(data) < size:
         args = hardware.query(device, _macro_report(0x89, struct.pack(">HIB", macro_id, len(data), CHUNK), 7 + CHUNK),
                               "read_macro")
         count = 0 if args is None else min(CHUNK, args[6])
-        if not count:
-            break
+        if not count:  # half a macro must never be taken for a whole one
+            raise RazerError("The device did not send the whole macro. Try again.")
         data += bytes(args[7:7 + count])
     return data[:size]
 
@@ -361,7 +380,7 @@ def read_macro(device, function) -> list:
     try:
         return decode_steps(_read_macro(device, function[2] << 8 | function[3]))
     except ValueError as e:
-        raise RazerError("This macro was made in another app and cannot be shown.") from e
+        raise UnknownMacro("This macro was made in another app and cannot be shown.") from e
 
 
 def assign_macro(device, button, steps, mode=MACRO_TIMES, times=1):
@@ -383,7 +402,7 @@ def assign_macro(device, button, steps, mode=MACRO_TIMES, times=1):
             hardware.send(device, [_macro_report(0x09, struct.pack(">HIB", macro_id, start, len(part)) + part)],
                           "write_macro")
         time.sleep(0.05)
-        if _read_macro(device, macro_id) != data:
+        if _macro_size(device, macro_id) != len(data) or _read_macro(device, macro_id) != data:
             raise RazerError("The device did not store the macro correctly. Nothing was changed.")
         ident = (macro_id >> 8, macro_id & 0xFF)
         function = _function(mode, *ident, max(1, min(255, times))) if mode == MACRO_TIMES else _function(mode, *ident)

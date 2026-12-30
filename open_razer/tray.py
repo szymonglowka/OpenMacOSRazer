@@ -242,6 +242,7 @@ class RazerBatteryApp(rumps.App):
         self._profiles = []
         self._front = None           # app in front
         self._used_profile = None    # profile of that app, if it has one
+        self._profile_failed = False  # a device did not answer, try again
         self._keyboard_shows = set()  # keyboards that show the battery
         self._new_version = None
         self._last_update_check = 0.0
@@ -369,7 +370,8 @@ class RazerBatteryApp(rumps.App):
     def _apply_profile(self, name):
         def work():
             try:
-                razer_state.apply_profile(name, razer.scan_razer_devices())
+                with self._lights:
+                    razer_state.apply_profile(name, razer.scan_razer_devices())
             except razer.RazerError as e:
                 logger.warning("Profile %s: %s", name, e)
                 call_on_main(notify, "Profile not fully applied", name, str(e))
@@ -398,7 +400,7 @@ class RazerBatteryApp(rumps.App):
             return
         rule = razer_state.app_rules().get(bundle)
         name = rule["profile"] if rule and rule["profile"] in razer_state.profile_names() else None
-        if name == self._used_profile and (name or not razer_state.is_switched()):
+        if name == self._used_profile and not self._profile_failed and (name or not razer_state.is_switched()):
             return
         if name != self._used_profile:
             logger.info("App profile: %s", name or "none")
@@ -409,9 +411,13 @@ class RazerBatteryApp(rumps.App):
         name = self._used_profile  # the last app wins if several jobs wait
         devices = razer.scan_razer_devices() if devices is None else devices
         if name:
-            razer_state.use_app_profile(name, devices)
-        elif razer_state.is_switched():
+            self._profile_failed = not razer_state.use_app_profile(name, devices)
+        else:
+            self._profile_failed = False
             razer_state.end_app_profile(devices)
+        if self._asleep or self._idle:  # the profile has a brightness of its own
+            razer_state.lights_off(devices)
+        call_on_main(self._listen_for_actions)
         self._update_keyboards(devices)  # the profile may have replaced the battery
 
     # --- Actions, DPI, battery on the keyboard ---

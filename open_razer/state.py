@@ -12,8 +12,9 @@ import os
 import tempfile
 
 from open_razer import hardware as razer
-from open_razer import onboard, settings
+from open_razer import actions, onboard, settings
 from open_razer import remap as razer_remap
+from open_razer.protocol import STATUS_FAILURE, STATUS_NOT_SUPPORTED
 
 logger = logging.getLogger(__name__)
 
@@ -95,10 +96,10 @@ def remember_effect(pid, zone, state):
         data["effects"].setdefault(_id(pid), {})[zone] = state
 
 
-def current_effect(device, zone) -> dict:
+def current_effect(device, zone):
     """What the user chose. While the keys show the battery of the mouse, the device reports key colors instead."""
-    effect, saved = razer.get_effect(device, zone) or {}, saved_effect(device["pid"], zone)
-    return saved if saved and effect.get("effect") in (None, "custom") else effect
+    effect, saved = razer.get_effect(device, zone), saved_effect(device["pid"], zone)
+    return saved if saved and (not effect or effect.get("effect") == "custom") else effect
 
 
 def _pack_colors(colors):
@@ -143,26 +144,36 @@ def set_key_mapping(pid, mapping):
 
 # --- Profiles ------------------------------------------------------------------
 
+def _ask(func, device, *args):
+    """Like func(), but silence is an error: "unknown" must not be saved as "does not matter"."""
+    device.pop("_diag_last_ok", None)
+    value = func(device, *args)
+    if value is None and device.get("_diag_last_ok") is False \
+            and device.get("_diag_last_status") not in (STATUS_NOT_SUPPORTED, STATUS_FAILURE):
+        raise razer.RazerError(razer.failure_reason(device))
+    return value
+
+
 def capture(device, with_buttons=True) -> dict:
-    """Current settings of a device, as far as it reports them."""
+    """Current settings of a device, as far as it reports them. Raises RazerError if it does not answer."""
     pid, spec = device["pid"], device["spec"]
     state = {"zones": {}}
     for zone in spec.get("zones", {}):
-        effect = current_effect(device, zone)
+        effect = _ask(current_effect, device, zone)
         saved = {"effect": effect} if effect else {}
-        brightness = load()["dimmed"].get(_id(pid), {}).get(zone) or razer.get_brightness(device, zone)
+        brightness = load()["dimmed"].get(_id(pid), {}).get(zone) or _ask(razer.get_brightness, device, zone)
         if brightness is not None:
             saved["brightness"] = brightness
-        if effect.get("effect") == "custom":
+        if effect and effect.get("effect") == "custom":
             state["keys"] = _pack_colors(key_colors(pid))
         if saved:
             state["zones"][zone] = saved
-    for key, value in (("dpi", razer.get_dpi(device)), ("stages", razer.get_dpi_stages(device)),
-                       ("poll_rate", razer.get_poll_rate(device))):
+    for key, func in (("dpi", razer.get_dpi), ("stages", razer.get_dpi_stages), ("poll_rate", razer.get_poll_rate)):
+        value = _ask(func, device)
         if value is not None:
             state[key] = value
     if with_buttons and onboard.layout(device):
-        state["buttons"] = onboard.capture(device)
+        state["buttons"] = actions.with_actions(device, onboard.capture(device))
     return state
 
 
@@ -176,11 +187,15 @@ def _changes(device, state) -> dict:
         if state.get("keys") != _pack_colors(key_colors(device["pid"])):  # new colors need the effect again
             zones.setdefault("all", {})["effect"] = {"effect": "custom"}
     result = {key: value for key, value in state.items() if key != "zones" and value != now.get(key)}
+    if "stages" in result and now.get("stages") and result["stages"][1:] == now["stages"][1:]:
+        del result["stages"]  # only another step is active, and the DPI says which
     return {**result, "zones": {zone: saved for zone, saved in zones.items() if saved}}
 
 
-def apply(device, state):
-    """Set a device to a captured state. Raises RazerError after trying everything."""
+def apply(device, state, live=False):
+    """Set a device to a captured state. Raises RazerError after trying everything.
+
+    `live` keeps the DPI out of the memory of the device."""
     pid, errors = device["pid"], []
 
     def attempt(func, *args, **kwargs):
@@ -208,11 +223,11 @@ def apply(device, state):
     if "stages" in state:
         attempt(lambda: razer.set_dpi_stages(device, state["stages"][0], state["stages"][1]))
     if "dpi" in state:
-        attempt(lambda: razer.set_dpi(device, *state["dpi"]))
+        attempt(lambda: razer.set_dpi(device, *state["dpi"], live=live))
     if "poll_rate" in state:
         attempt(razer.set_poll_rate, device, state["poll_rate"])
     if state.get("buttons") is not None and onboard.layout(device):
-        attempt(onboard.restore, device, state["buttons"])
+        attempt(actions.restore, device, state["buttons"])
     if errors:
         raise razer.RazerError(f"{device['name']}: {errors[0]}")
 
@@ -240,6 +255,10 @@ def apply_profile(name, devices):
         state = profile.get(_id(device["pid"]))
         if isinstance(state, dict):
             try:
+                if _id(device["pid"]) in load()["before"]:  # chosen by hand while an app profile is in use
+                    if onboard.layout(device):
+                        onboard.end_use(device)
+                    _forget_before(device)
                 apply(device, state)
             except razer.RazerError as e:
                 errors.append(str(e))
@@ -265,37 +284,65 @@ def is_switched() -> bool:
     return bool(load()["before"])
 
 
-def use_app_profile(name, devices):
-    """Apply a profile until end_app_profile(). Remembers what the devices had before the first one."""
-    profile = load()["profiles"].get(name, {})
+def _forget_before(device):
+    actions.end_borrowed(device["pid"])
+    with _change() as data:
+        data["before"].pop(_id(device["pid"]), None)
+
+
+def use_app_profile(name, devices) -> bool:
+    """Apply a profile until end_app_profile(). Remembers what the devices had before the first one.
+    -> False to try again"""
+    profile, done = load()["profiles"].get(name, {}), True
     end_app_profile([d for d in devices if not isinstance(profile.get(_id(d["pid"])), dict)])  # of the last app
     for device in devices:
         pid = _id(device["pid"])
         state = profile.get(pid)
         if not isinstance(state, dict):
             continue
+        errors = []
         if pid not in load()["before"]:
-            before = {**capture(device, with_buttons=False), "keys": _pack_colors(key_colors(device["pid"]))}
+            try:
+                before = {**capture(device, with_buttons=False), "keys": _pack_colors(key_colors(device["pid"])),
+                          "used": []}
+            except razer.RazerError as e:  # without a way back, the device stays as it is
+                logger.warning("Profile %s: %s", name, e)
+                done = False
+                continue
             with _change() as data:  # saved first, so that a crash cannot lose it
                 data["before"][pid] = before
-        try:
-            apply(device, _changes(device, {**state, "buttons": None}))
-            if onboard.layout(device):
-                _use_buttons(device, state.get("buttons"))
-        except (razer.RazerError, ValueError, KeyError, TypeError) as e:
-            logger.warning("Profile %s: %s", name, e)
+        _attempt(errors, _apply_live, device, {**state, "buttons": None})
+        _attempt(errors, _use_buttons, device, state.get("buttons"))
+        if errors:
+            logger.warning("Profile %s: %s", name, errors[0])
+            done = False
+    return done
+
+
+def _apply_live(device, state):
+    apply(device, _changes(device, state), live=True)
+
+
+def _attempt(errors, func, *args):
+    try:
+        func(*args)
+    except (razer.RazerError, ValueError, KeyError, TypeError, AttributeError) as e:
+        errors.append(e)
 
 
 def _use_buttons(device, buttons):
     """Use functions without storing them. `buttons` is None in profiles from older versions."""
+    if not onboard.layout(device):
+        return
     pid = _id(device["pid"])
-    with _change() as data:  # no list while working: after a crash, all buttons are checked
-        used = data["before"][pid].pop("used", [])
-    if buttons is None:
+    with _change() as data:  # no list while working: after a crash or an error, all buttons are checked
+        used = data["before"][pid].pop("used", None)
+    actions.end_borrowed(device["pid"])
+    if used is None or buttons is None:
         onboard.end_use(device, used)
         used = []
-    else:
-        used = sorted({*used, *onboard.restore(device, buttons, temporary=True)})
+    if buttons is not None:
+        used = sorted({*used, *actions.restore(device, buttons, temporary=True)})
     with _change() as data:
         data["before"][pid]["used"] = used
 
@@ -303,19 +350,26 @@ def _use_buttons(device, buttons):
 def end_app_profile(devices):
     """Give the devices back what they had before use_app_profile()."""
     for device in devices:
-        pid = _id(device["pid"])
-        before = load()["before"].get(pid)
+        before, errors = load()["before"].get(_id(device["pid"])), []
         if before is None:
             continue
-        try:
-            apply(device, _changes(device, before))
-            if onboard.layout(device):  # without a list, the change was interrupted: check all
-                onboard.end_use(device, before.get("used"))
-        except razer.RazerError as e:  # tried again next time
-            logger.warning("Settings of %s are not back yet: %s", device["name"], e)
-            continue
-        with _change() as data:
-            data["before"].pop(pid, None)
+        if onboard.layout(device):  # without a list, the change was interrupted: check all
+            _attempt(errors, onboard.end_use, device, before.get("used"))
+        answered = not errors
+        _attempt(errors, _apply_live, device, before)
+        if errors:
+            logger.warning("Settings of %s are not back: %s", device["name"], errors[0])
+        # Tried again next time, unless the device answers but refuses a value: that would never end.
+        if not errors or answered and _responds(device):
+            _forget_before(device)
+
+
+def _responds(device):
+    try:
+        capture(device, with_buttons=False)
+        return True
+    except razer.RazerError:
+        return False
 
 
 # --- Macro library -----------------------------------------------------------------

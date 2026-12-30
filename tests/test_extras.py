@@ -158,21 +158,33 @@ def test_actions_never_use_a_shell(monkeypatch):
     assert not any("shell" in options for _, options in calls)
 
 
-@pytest.mark.parametrize("pid,left", [(0x028D, "old"), (0x00B9, "new")])
-def test_clipboard_comes_back_when_the_keyboard_pastes(monkeypatch, pid, left):
-    board = ["old"]
+@pytest.fixture
+def board(monkeypatch):
+    """A real clipboard, but not the one of the user."""
+    from AppKit import NSPasteboard
+    board = NSPasteboard.pasteboardWithUniqueName()
+    monkeypatch.setattr(actions, "_clipboard", lambda: board)
+    yield board
+    board.releaseGlobally()
 
-    def clipboard(text=None):
-        if text is None:
-            return board[0]
-        board[0] = text
-    monkeypatch.setattr(actions, "_clipboard", clipboard)
+
+@pytest.mark.parametrize("pid,left", [(0x028D, "old"), (0x00B9, "second")])
+def test_clipboard_comes_back_when_the_keyboard_pastes(board, pid, left):
+    text = "public.utf8-plain-text"
+    actions._copy("old")
+    board.addTypes_owner_(["public.png"], None)
+    board.setData_forType_(b"picture", "public.png")
     waiting = []
-    actions.run({"kind": "text", "value": "new", "pid": pid}, lambda seconds, func: waiting.append(func))
-    assert board == ["new"]
-    for func in waiting:
-        func()
-    assert board == [left]
+
+    def later(seconds, func, *args):
+        waiting.append((func, args))
+    actions.run({"kind": "text", "value": "first", "pid": pid}, later)
+    actions.run({"kind": "text", "value": "second", "pid": pid}, later)
+    assert board.stringForType_(text) == "second"
+    for func, args in waiting:
+        func(*args)
+    assert board.stringForType_(text) == left
+    assert (board.dataForType_("public.png") is not None) == (left == "old")
 
 
 # --- DPI popup ---
@@ -298,3 +310,141 @@ def test_answer_for_another_program_is_read_again(monkeypatch, mouse):
     monkeypatch.setattr(razer, "query_all", mixed)
     assert onboard.read_many(mouse, [BACK, FORWARD])[BACK] == onboard.factory(mouse, BACK)
     assert len(calls) == 2
+
+
+# --- Found in the review of 1.5.0 ---
+
+def test_same_macro_with_another_mode_survives(bus, keyboard):
+    onboard.assign_macro(keyboard, M1, STEPS, onboard.MACRO_TIMES, 3)
+    saved = onboard.capture(keyboard)
+    onboard.assign_macro(keyboard, M1, STEPS, onboard.MACRO_TIMES, 1)
+    onboard.restore(keyboard, saved)
+    function = onboard.read(keyboard, M1)
+    assert function[4] == 3 and onboard.read_macro(keyboard, function) == STEPS
+
+
+def test_macro_of_another_app_is_left_alone(bus, keyboard):
+    onboard.assign_macro(keyboard, M1, STEPS)
+    function = onboard.read(keyboard, M1)
+    bus.macros[function[2:4]][0] = 0x77  # an action this app does not know
+    state.save_profile("P", [keyboard])
+    state.apply_profile("P", [keyboard])
+    assert onboard.read(keyboard, M1) == function and bus.macros
+
+
+def test_half_a_macro_is_never_saved(monkeypatch, keyboard):
+    onboard.assign_macro(keyboard, M1, [("down", A), ("up", A)] * 60)
+    real = razer.query
+
+    def query(device, report, desc):
+        return None if desc == "read_macro" and report[10:14] != bytes(4) else real(device, report, desc)
+    monkeypatch.setattr(razer, "query", query)
+    with pytest.raises(razer.RazerError):
+        state.save_profile("P", [keyboard])
+    assert state.profile_names() == []
+
+
+def test_silent_device_is_not_switched(bus, monkeypatch, mouse):
+    razer.set_dpi(mouse, 800)
+    state.save_profile("Game", [mouse])
+    razer.set_dpi(mouse, 3200)
+    real = razer.query
+    monkeypatch.setattr(razer, "query", lambda d, r, desc: (d.update(_diag_last_ok=False, _diag_last_status=4), None)[1]
+                        if desc == "get_dpi" else real(d, r, desc))
+    assert state.use_app_profile("Game", [mouse]) is False and not state.is_switched()
+    monkeypatch.setattr(razer, "query", real)
+    assert razer.get_dpi(mouse) == (3200, 3200)
+    assert state.use_app_profile("Game", [mouse]) and razer.get_dpi(mouse) == (800, 800)
+
+
+def test_interrupted_switch_is_undone(monkeypatch, mouse):
+    onboard.assign(mouse, BACK, onboard.key(A))
+    onboard.assign(mouse, FORWARD, onboard.key(B))
+    state.save_profile("Game", [mouse])
+    onboard.reset_all(mouse)
+    real, calls = onboard._write, []
+
+    def write(*args):
+        calls.append(1)
+        if len(calls) == 2:
+            raise razer.RazerError("gone")
+        real(*args)
+    monkeypatch.setattr(onboard, "_write", write)
+    assert not state.use_app_profile("Game", [mouse])
+    assert state.use_app_profile("Game", [mouse])
+    state.end_app_profile([mouse])
+    assert not state.is_switched()
+    for button in (BACK, FORWARD):
+        assert onboard.read(mouse, button, onboard.LIVE) == onboard.factory(mouse, button)
+
+
+def test_actions_travel_with_profiles(mouse):
+    notes, safari = ({"kind": "app", "value": v, "name": v} for v in ("notes", "safari"))
+    actions.assign(mouse, BACK, notes)
+    state.save_profile("G", [mouse])
+    onboard.reset(mouse, BACK)
+    actions.forget(mouse, BACK)
+    actions.assign(mouse, FORWARD, safari)  # takes the combination that Back had
+
+    def started(button, profile):
+        function = onboard.read(mouse, button, profile)
+        return next((a["value"] for a in actions.load().values() if a["function"] == function.hex()), None)
+    state.use_app_profile("G", [mouse])
+    assert started(BACK, onboard.LIVE) == "notes" and started(FORWARD, onboard.LIVE) is None
+    assert started(FORWARD, onboard.STORED) == "safari"
+    state.end_app_profile([mouse])
+    assert [a["value"] for a in actions.load().values()] == ["safari"]
+    assert started(FORWARD, onboard.LIVE) == "safari"
+    state.apply_profile("G", [mouse])
+    assert started(BACK, onboard.STORED) == "notes" and len(actions.load()) == 1
+
+
+def test_profile_chosen_by_hand_during_a_game_stays(mouse):
+    razer.set_dpi(mouse, 800)
+    onboard.assign(mouse, BACK, onboard.key(A))
+    state.save_profile("Game", [mouse])
+    razer.set_dpi(mouse, 1600)
+    onboard.reset(mouse, BACK)
+    state.save_profile("Mine", [mouse])
+    razer.set_dpi(mouse, 3200)
+    state.use_app_profile("Game", [mouse])
+    state.apply_profile("Mine", [mouse])
+    state.end_app_profile([mouse])
+    assert razer.get_dpi(mouse) == (1600, 1600)
+    assert onboard.read(mouse, BACK, onboard.LIVE) == onboard.factory(mouse, BACK)
+
+
+def test_partial_backup_erases_nothing(mouse):
+    state.save_macro("Hi", STEPS)
+    backup.restore(backup.parse(json.dumps({"format": backup.FORMAT, "version": 1, "settings": {}, "devices": {},
+                                            "state": {"profiles": None}})), [mouse])
+    assert list(state.macros()) == ["Hi"]
+
+
+@pytest.mark.parametrize("name,action", [
+    ("0", {"kind": [], "value": "x", "pid": 1, "button": 1}), ("9" * 5000, {"kind": "app", "value": "x"}),
+    ("0", {"kind": "app", "value": "x", "pid": 1, "button": []}), ("0", {"kind": "app", "value": "x", "name": 5})])
+def test_damaged_action_cannot_stop_the_app(mouse, name, action):
+    state.replace({"actions": {name: action}})
+    assert actions.load() == {} and actions.texts(mouse, {BACK: onboard.key(A)}) == {BACK: "A"}
+
+
+def test_refused_setting_does_not_keep_the_game_buttons(mouse):
+    onboard.assign(mouse, BACK, onboard.key(A))
+    state.save_profile("Game", [mouse])
+    onboard.reset(mouse, BACK)
+    state.use_app_profile("Game", [mouse])
+    with state._change() as data:
+        data["before"]["00B9"]["poll_rate"] = 7
+    state.end_app_profile([mouse])
+    assert onboard.read(mouse, BACK, onboard.LIVE) == onboard.factory(mouse, BACK) and not state.is_switched()
+
+
+def test_app_profiles_do_not_store_the_dpi(bus, mouse):
+    razer.set_dpi(mouse, 800)
+    state.save_profile("Game", [mouse])
+    razer.set_dpi(mouse, 3200)
+    bus.sent.clear()
+    state.use_app_profile("Game", [mouse])
+    state.end_app_profile([mouse])
+    assert [r[8] for _, r in bus.sent if r[6] == 0x04 and r[7] == 0x05] == [0, 0]

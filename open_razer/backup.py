@@ -4,11 +4,11 @@ import json
 import os
 
 from open_razer import hardware as razer
-from open_razer import onboard, state
+from open_razer import onboard, remap, state
 from open_razer.settings import DEFAULTS, Settings
 
 FORMAT, MACRO_FORMAT = "open-razer-backup", "open-razer-macros"
-SECTIONS = ("effects", "keys", "remap", "profiles", "apps", "macros", "actions")
+SECTIONS = ("effects", "keys", "remap", "profiles", "apps", "macros")  # actions are saved with the buttons
 MAX_BYTES = 20_000_000
 
 
@@ -77,8 +77,14 @@ def restore(data, devices) -> list:
                 settings.set(key, value)
             except (TypeError, ValueError):
                 continue  # from another version
-    state.replace({section: data["state"].get(section) for section in SECTIONS})
+    state.replace({section: data["state"][section] for section in SECTIONS
+                   if isinstance(data["state"].get(section), dict)})
     found, errors = [], []
+    for device in devices:
+        try:
+            remap.apply(device["pid"], state.key_mapping(device["pid"]))
+        except razer.RazerError as e:
+            errors.append(str(e))
     for device in devices:
         saved = data["devices"].get(f"{device['pid']:04X}")
         if isinstance(saved, dict):
