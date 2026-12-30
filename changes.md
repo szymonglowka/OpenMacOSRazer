@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- The blue wave on the keyboard moves smoothly, with 20 pictures a second instead of 2 or 3.
+- Less work for the Mac: blinking needs about a quarter of the processor time, and the app reads its files only after a
+  change.
+
 ## 1.5.1
 
 - The settings window has an **App** tab with everything from the menu bar app: Claude Code, meetings, alerts, start at

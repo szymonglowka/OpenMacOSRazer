@@ -571,6 +571,84 @@ def test_backup_does_not_claim_a_connection(mouse):
     assert settings.Settings().get("claude_keys") == "off"
 
 
+# --- Smooth and cheap ---
+
+@pytest.fixture
+def wave(claude, show):
+    claude_code.connect()
+    show.settings.set("claude_keys", "all")
+    run_hook("UserPromptSubmit")
+    show.step(time.time())
+    yield show
+    razer.end_streams()
+
+
+def test_wave_moves_over_one_connection(wave, bus, keyboard, monkeypatch):
+    opened, real, pictures = [], razer._open, []
+    monkeypatch.setattr(razer, "_open", lambda path: opened.append(path) or real(path))
+    stream = razer.stream_key_colors
+    monkeypatch.setattr(razer, "stream_key_colors", lambda d, c: pictures.append(c) or stream(d, c))
+    monkeypatch.setattr(keyboard_show, "FRAME_TIME", 0.01)
+    wave.move(0.4)
+    assert len(pictures) >= 2 and pictures[0] != pictures[1] and not opened
+    run_hook("SessionEnd")
+    wave.step(time.time())
+    assert not razer._streams and razer.get_effect(keyboard, "all")["effect"] == "spectrum"
+
+
+def test_wave_does_not_come_back_after_quit(wave, bus):
+    wave.stop()
+    bus.sent.clear()
+    wave.move(0.05)
+    assert not bus.sent
+
+
+def test_wave_stops_if_the_keyboard_is_gone(wave, monkeypatch):
+    def fail(*_):
+        raise razer.RazerError("gone")
+    monkeypatch.setattr(razer, "stream_key_colors", fail)
+    started = time.monotonic()
+    wave.move(5)
+    assert time.monotonic() - started < 1 and wave._not_before
+
+
+def test_broken_connection_is_opened_again(wave, keyboard, monkeypatch):
+    class Broken:
+        def send_feature_report(self, _):
+            raise OSError("unplugged")
+
+        def close(self):
+            pass
+    path = next(iter(razer._streams))
+    razer._streams[path] = Broken()
+    razer.stream_key_colors(keyboard, {(0, 3): (1, 2, 3)})
+    assert not razer._streams
+    razer.stream_key_colors(keyboard, {(0, 3): (1, 2, 3)})
+    assert path in razer._streams
+
+
+def test_changes_of_the_other_app_are_seen(keyboard):
+    state.remember_effect(keyboard["pid"], "all", BLUE_KEYS)
+    assert state.saved_effect(keyboard["pid"], "all") == BLUE_KEYS
+    with open(state._path()) as f:
+        data = json.load(f)
+    data["effects"]["028D"]["all"]["effect"] = "breathing"
+    with open(state._path(), "w") as f:
+        json.dump(data, f)
+    assert state.saved_effect(keyboard["pid"], "all")["effect"] == "breathing"
+
+
+def test_old_answers_are_cleaned_up(claude):
+    os.makedirs(claude_code._dir())
+    for name, word in (("a", "end"), ("a.q.1", "end"), ("a.q.1.answer", "allow"), ("a.q.2", "screen")):
+        path = os.path.join(claude_code._dir(), name)
+        with open(path, "w") as f:
+            f.write(word)
+        os.utime(path, (time.time() - 700,) * 2)
+    assert claude_code.status(time.time(), 3) == "waiting"
+    assert os.listdir(claude_code._dir()) == ["a.q.2"]
+
+
 # --- Library, backup, updates ---
 
 def test_macro_library():

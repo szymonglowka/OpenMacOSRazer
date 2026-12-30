@@ -6,6 +6,7 @@ While something needs an answer, a few keys also get a function, never stored.
 """
 
 import colorsys
+import functools
 import json
 import logging
 import math
@@ -54,6 +55,10 @@ SIGNAL_LIFE = 3600        # seconds after which a signal that nobody renews goes
 WARN_AT = 60              # seconds before the end of a countdown when it starts to blink
 CYCLE = 90                # seconds for a slow walk through all colors
 PAUSE_AFTER_ERROR = 10    # seconds
+FRAME_TIME = 0.05         # seconds between two pictures of a moving wave
+CHECK_EVERY = 5           # seconds between looks whether borrowed functions are still there
+MOVE_FOR = 0.5            # seconds that a wave moves before the next look at everything else
+WAVE_LENGTH, WAVE_SPEED = 3.5, 2.0  # columns per radian, radians per second
 SEEN_AFTER = 0.7          # seconds that a question must be shown before a key can answer it
 
 # Functions of the volume wheel: (turned up, turned down)
@@ -69,10 +74,15 @@ WHEELS = {
 
 def cells(frame) -> dict:
     """{key name: (row, column)}"""
+    return dict(_cells(frame["rows"], frame["cols"]))
+
+
+@functools.cache
+def _cells(rows, cols):
     found = {}
-    for row in range(frame["rows"]):
-        for col in range(frame["cols"]):
-            name = key_label(row, col, frame)
+    for row in range(rows):
+        for col in range(cols):
+            name = key_label(row, col, {"rows": rows, "cols": cols})
             if name:
                 found.setdefault(name, (row, col))
     return found
@@ -111,7 +121,7 @@ def claude_picture(status, frame, now) -> dict:
         return everywhere(frame, GREEN)
     if status == "waiting":
         return everywhere(frame, RED if int(now * 2) % 2 else (70, 0, 0))
-    wave = [0.575 + 0.425 * math.sin(col / 3.5 - now * 2) for col in range(frame["cols"])]
+    wave = [0.575 + 0.425 * math.sin(col / WAVE_LENGTH - now * WAVE_SPEED) for col in range(frame["cols"])]
     return {(row, col): tuple(round(part * wave[col]) for part in BLUE) for row, col in everywhere(frame, OFF)}
 
 
@@ -181,11 +191,13 @@ class Show:
         self._effects = {}         # {pid: effect below the picture}, only while a picture is shown
         self._last = {}            # {pid: picture}
         self._borrowed = {}        # {pid: {button: function before}}
+        self._checked = {}         # {pid: (functions borrowed, when the keyboard was asked for them)}
         self._not_before = {}      # {pid: time}, after an error
         self._no_effect = {}       # {pid: time}, a keyboard that did not tell what it shows
         self._request = None       # question of Claude that M1 and M2 can answer
         self._seen = None          # (that question, since when the keyboard shows it)
         self._stopped = False
+        self._moving = []          # keyboards that show a wave right now
         self._told = 0.0           # when Claude's script was told that this app runs
         self._wake = threading.Event()
 
@@ -195,8 +207,8 @@ class Show:
         status = claude_code.status(now, DONE_FOR) if mode != "off" else None
         return None if status == "working" and mode != "all" else status
 
-    def picture(self, device, now, status):
-        """None if the keyboard should show the user's own lights."""
+    def picture(self, device, now, status, moving=False):
+        """None if the keyboard should show the user's own lights. `moving`: only the time has changed."""
         frame, layers = device["spec"]["frame"], []
         places = cells(frame)
         if status:
@@ -215,10 +227,13 @@ class Show:
             layers.append(lit)
         if not layers:
             return None
-        effect = self._effect(device, now)
-        if not effect:  # there would be no way back
-            return None
-        result = base_picture(effect, state.key_colors(device["pid"]), frame, now)
+        if not moving:
+            effect = self._effect(device, now)
+            if not effect:  # there would be no way back
+                return None
+            if not status:  # Claude covers the whole keyboard
+                layers.insert(0, base_picture(effect, state.key_colors(device["pid"]), frame, now))
+        result = {}
         for layer in layers:
             result.update(layer)
         return result
@@ -284,7 +299,7 @@ class Show:
                 del self._effects[pid]
                 self._last.pop(pid, None)
         elif picture != self._last.get(pid):
-            razer.set_key_colors(device, picture)
+            (razer.stream_key_colors if status in ("working", "waiting") else razer.set_key_colors)(device, picture)
             self._last[pid] = picture
 
     @staticmethod
@@ -295,15 +310,19 @@ class Show:
             razer.set_effect(device, "all", **effect)
 
     # Functions
-    def _borrow(self, device, status):
+    def _borrow(self, device, status, now):
         wanted, before = self.functions(device, status), self._borrowed.setdefault(device["pid"], {})
         for button in [b for b in before if b not in wanted]:
             self._give_back(device, button, before[button])
             del before[button]
+        same = self._checked.get(device["pid"], (None, 0))
+        if same[0] == wanted and 0 <= now - same[1] < CHECK_EVERY:
+            return
         for button, function in wanted.items():
             if button not in before:
                 before[button] = onboard.read(device, button, onboard.LIVE)
             onboard.use(device, button, function)
+        self._checked[device["pid"]] = (wanted, now)
 
     @staticmethod
     def _give_back(device, button, function):
@@ -314,6 +333,7 @@ class Show:
 
     def release(self):
         """Give all functions back, before a profile changes them. The caller holds the lock."""
+        self._checked.clear()
         for pid, before in self._borrowed.items():
             for button, function in list(before.items()):
                 try:
@@ -327,8 +347,10 @@ class Show:
         """All connected devices, and the ids of those that were just connected."""
         with self.lock:
             self.devices = {d["pid"]: d for d in keyboards(devices)}
+            self._moving = []
             for pid in new:
-                for known in (self._effects, self._last, self._borrowed, self._not_before, self._no_effect):
+                for known in (self._effects, self._last, self._borrowed, self._checked, self._not_before,
+                              self._no_effect):
                     known.pop(pid, None)
                 if pid in self.devices:
                     self._recover(self.devices[pid])
@@ -364,6 +386,9 @@ class Show:
         self._request = claude_code.request(now) \
             if status == "waiting" and not dark and self.front in claude_code.APPS else None
         shown, started = False, time.monotonic()
+        self._moving = []
+        if dark or status not in ("working", "waiting"):
+            razer.end_streams()
         with self.lock:
             if self._stopped:
                 return 1
@@ -371,10 +396,12 @@ class Show:
                 if now < self._not_before.get(pid, 0):
                     continue
                 try:
-                    self._borrow(device, None if dark else status)
+                    self._borrow(device, None if dark else status, now)
                     if not dark:
                         self._draw(device, now, status)
                         shown = shown or self._can_borrow(device) and device["pid"] in self._last
+                        if status == "working" and pid in self._last:
+                            self._moving.append(device)
                 except RazerError as e:
                     logger.info("%s: %s", device["name"], e)
                     self._not_before[pid] = now + PAUSE_AFTER_ERROR
@@ -384,12 +411,39 @@ class Show:
             self._seen = (self._request, now + time.monotonic() - started)
         if dark or not self._effects:
             return 1
-        return 0.3 if status else 0.5 if self.countdown else 1
+        if self._moving:
+            return MOVE_FOR
+        blinking = status == "waiting" or any(s["blink"] for s in self.signals) \
+            or self.countdown and self.countdown[1] - now <= WARN_AT
+        return 0.5 - now % 0.5 if blinking else 0.5 if status else 1  # right after the next blink
+
+    def move(self, seconds):
+        """Let the wave run until the next step. Costs a picture every FRAME_TIME, but nothing else."""
+        end = time.monotonic() + seconds
+        while (started := time.monotonic()) < end and not self._stopped:
+            with self.lock:
+                for device in list(self._moving) if not self._stopped else ():
+                    picture = self.picture(device, time.time(), "working", moving=True)
+                    try:
+                        razer.stream_key_colors(device, picture)
+                        self._last[device["pid"]] = picture
+                    except RazerError as e:
+                        logger.info("%s: %s", device["name"], e)
+                        self._moving.remove(device)
+                        self._not_before[device["pid"]] = time.time() + PAUSE_AFTER_ERROR
+                if not self._moving:
+                    return
+            took = time.monotonic() - started
+            if self._wake.wait(max(FRAME_TIME - took, took)):  # a slow keyboard gets half of the time for itself
+                return
 
     def run(self):
         while not self._stopped:
             try:
                 delay = self.step(time.time())
+                if self._moving:
+                    self.move(delay)
+                    delay = 0
             except Exception:
                 logger.exception("Nothing can be shown on the keyboard")
                 delay = PAUSE_AFTER_ERROR

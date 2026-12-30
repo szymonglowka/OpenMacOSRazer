@@ -90,6 +90,18 @@ def config_path():
     return os.path.join(os.environ.get("CLAUDE_CONFIG_DIR") or os.path.expanduser("~/.claude"), "settings.json")
 
 
+_words = {}  # {path: (time of the last change, word)}
+
+
+def _word(entry) -> str:
+    """The word in a file. Reads the file only after a change, because this runs several times a second."""
+    stamp = entry.stat().st_mtime_ns
+    if _words.get(entry.path, (None,))[0] != stamp:
+        with open(entry.path) as f:
+            _words[entry.path] = (stamp, f.read(20))
+    return _words[entry.path][1]
+
+
 def _look(now, done_for=0):
     """({word of a session}, {name of an open question: can the keyboard answer it?})"""
     words, questions = set(), {}
@@ -100,13 +112,13 @@ def _look(now, done_for=0):
     for entry in entries:
         with contextlib.suppress(OSError, ValueError):
             age = now - entry.stat().st_mtime
-            if age > 86400:
+            if age > 86400 or age > 600 and (entry.name.endswith(".answer") or _word(entry) == "end"):
                 os.remove(entry.path)
+                _words.pop(entry.path, None)
                 continue
             if entry.name.startswith(".") or entry.name.endswith(".answer"):
                 continue
-            with open(entry.path) as f:
-                word = f.read(20)
+            word = _word(entry)
             if "." not in entry.name:
                 if word in WORDS and age < FORGET_AFTER.get(word, done_for):
                     words.add(word)

@@ -56,6 +56,7 @@ SEND_ATTEMPTS = 3
 POLL_DELAYS = (0.004, 0.008, 0.015, 0.03, 0.05, 0.05, 0.05, 0.05, 0.05, 0.1, 0.1)
 RETRY_DELAY = 0.2         # seconds
 SILENT_DELAY = 0.01       # seconds between reports that get no answer
+STREAM_DELAY = 0.001      # the same in an animation; OpenRazer waits less than this
 
 # Response layout: hidapi prepends the report ID, so every report byte moves by one.
 _STATUS, _CLASS, _COMMAND, _ARGS, _CRC = 1, 7, 8, 9, 89
@@ -474,6 +475,38 @@ def set_key_colors(device: dict, colors: dict):
     if frame is None:
         raise RazerError(f"{device['name']} does not support per-key colors.")
     send(device, protocol.frame_reports(frame, colors), "set_key_colors", frame["silent"])
+
+
+_streams = {}  # {path: open device}, only used on the HID thread
+
+
+@_on_hid_thread
+def stream_key_colors(device: dict, colors: dict):
+    """set_key_colors() for animations: the connection stays open until end_streams(). A lost picture does not
+    matter, because the next one follows at once."""
+    frame, iface = _spec(device)["frame"], control_interface(device)
+    if not frame["silent"] or iface is None:
+        set_key_colors(device, colors)
+        return
+    path = iface["path"]
+    try:
+        with _conversation(device["pid"]):
+            dev = _streams.get(path)
+            if dev is None:
+                dev = _streams[path] = _open(path)
+            for report in protocol.frame_reports(frame, colors):
+                dev.send_feature_report(b"\x00" + report)
+                time.sleep(STREAM_DELAY)
+    except Exception as e:
+        logger.info("[stream_key_colors] %s", e)
+        end_streams()
+        set_key_colors(device, colors)  # tries again and explains what is wrong
+
+
+@_on_hid_thread
+def end_streams():
+    while _streams:
+        _close(_streams.popitem()[1])
 
 
 def get_effect(device: dict, zone: str):

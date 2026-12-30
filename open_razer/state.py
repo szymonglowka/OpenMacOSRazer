@@ -53,6 +53,22 @@ def load() -> dict:
         return {s: {} for s in SECTIONS}
 
 
+_seen = (None, None)  # (what the file looked like, its data)
+
+
+def _peek() -> dict:
+    """load() for what is asked every second: reads the file only after a change. Do not modify the result."""
+    global _seen
+    try:
+        found = os.stat(_path())
+        stamp = (_path(), found.st_ino, found.st_mtime_ns, found.st_size)
+    except OSError:
+        return load()
+    if _seen[0] != stamp:
+        _seen = (stamp, load())
+    return _seen[1]
+
+
 @contextlib.contextmanager
 def _change():
     """Yield the stored data for modification, then save it atomically."""
@@ -87,7 +103,7 @@ def _is_color(value):
 
 
 def saved_effect(pid, zone) -> dict:
-    state = _dict(load()["effects"].get(_id(pid), {}).get(zone))
+    state = _dict(_peek()["effects"].get(_id(pid), {}).get(zone))
     return {key: value for key, value in state.items() if key not in ("color", "color2") or _is_color(value)}
 
 
@@ -118,7 +134,7 @@ def _unpack_colors(saved):
 
 
 def key_colors(pid) -> dict:
-    return _unpack_colors(load()["keys"].get(_id(pid)))
+    return _unpack_colors(_peek()["keys"].get(_id(pid)))
 
 
 def remember_key_colors(pid, colors):
@@ -233,7 +249,7 @@ def apply(device, state, live=False):
 
 
 def profile_names() -> list:
-    return sorted(load()["profiles"], key=str.lower)
+    return sorted(_peek()["profiles"], key=str.lower)
 
 
 def save_profile(name, devices):
@@ -275,7 +291,7 @@ def apply_profile(name, devices):
 
 def app_rules() -> dict:
     """{bundle id: {"name": app, "profile": profile or "", "wheel": one of keyboard_show.WHEELS}}"""
-    return {app: rule for app, rule in load()["apps"].items()
+    return {app: dict(rule) for app, rule in _peek()["apps"].items()
             if all(isinstance(rule.get(key, ""), str) for key in ("name", "profile", "wheel"))}
 
 
@@ -286,7 +302,7 @@ def set_app_rules(rules):
 
 def is_switched() -> bool:
     """True while an app profile is in use."""
-    return bool(load()["before"])
+    return bool(_peek()["before"])
 
 
 def _forget_before(device):

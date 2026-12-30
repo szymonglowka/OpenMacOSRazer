@@ -4,6 +4,7 @@
     python3 scripts/draw_docs.py
 """
 
+import math
 import sys
 from pathlib import Path
 from xml.sax.saxutils import escape
@@ -67,19 +68,23 @@ def draw(name, title, frames, captions, area=(-1.35, 0, 22.5, 6.25), still=0):
         shown = ["1" if i == index else "0" for i in range(len(captions))]
         styles.append(_animation(f"c{index}", "opacity", shown, [s for s, _ in captions], length, still_caption))
         shapes.append(f'<text class="caption c{index}" x="{width / 2:g}" y="{MARGIN + 22}">{escape(text)}</text>')
+    _save(name, width, height, title, styles, "\n".join(shapes))
+
+
+def _save(name, width, height, title, styles, shapes):
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {width:g} {height:g}" role="img">
 <title>{escape(title)}</title>
 <style>
 text {{ font-family: -apple-system, "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif; text-anchor: middle; }}
-g text {{ fill: currentColor; font-weight: 600; }}
+text {{ fill: currentColor; font-weight: 600; }}
 .cap {{ fill: #1c1c1c; }}
 .glow {{ fill: currentColor; fill-opacity: .2; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }}
-.caption {{ fill: #f2f2f0; font-size: 25px; font-weight: 600; }}
+.caption {{ fill: #f2f2f0; font-size: 25px; }}
 {chr(10).join(styles)}
 @media (prefers-reduced-motion: reduce) {{ * {{ animation: none !important; }} }}
 </style>
 <rect width="100%" height="100%" rx="20" fill="#080808"/>
-{chr(10).join(shapes)}
+{shapes}
 </svg>
 """
     path = ROOT / "docs" / f"{name}.svg"
@@ -100,14 +105,59 @@ def _animation(name, what, values, seconds, length, still):
 
 
 def claude():
-    asking = {PLACES["M1"]: show.GREEN, PLACES["M2"]: show.RED}
-    working = [(0.125, {**OWN_LIGHTS, **show.claude_picture("working", FRAME, i / 8)}) for i in range(32)]
-    waiting = [(0.5, {**show.claude_picture("waiting", FRAME, i / 2), **asking}) for i in range(1, 11)]
-    done = [(2, show.claude_picture("done", FRAME, 0)), (1.5, OWN_LIGHTS)]
-    draw("keyboard-claude", "The keyboard shows a blue wave while Claude works, blinks red with a green M1 and a red "
-         "M2 when it asks for permission, and turns green when it is done", working + waiting + done,
-         [(4, "Claude is working"), (5, "Claude asks: M1 = yes, M2 = no"), (2, "Done"),
-          (1.5, "Back to your own lights")], still=32)
+    """One layer for each state. The browser moves the wave itself, so it is smooth and costs little."""
+    states = [("work", 6.3, "Claude is working"), ("ask", 5, "Claude asks: M1 = yes, M2 = no"), ("done", 2, "Done"),
+              ("own", 1.7, "Back to your own lights")]
+    fade, length = 0.35, sum(seconds for _, seconds, _ in states)
+    width, height = 23.85 * UNIT + 2 * MARGIN, 6.25 * UNIT + 2 * MARGIN + CAPTION
+    caps, columns = [], {}
+    for _, col, text, x, y, w, h in keys():
+        x, y, w, h = (x + 1.35) * UNIT + MARGIN, y * UNIT + MARGIN + CAPTION, w * UNIT - GAP, h * UNIT - GAP
+        size = 15 if len(text) == 1 else 11
+        box = f'x="{x:g}" y="{y:g}" width="{w:g}" height="{h:g}" rx="7"'
+        caps.append(f'<rect {box}/>')
+        group = text if text in ("M1", "M2") else f"c{col}"
+        columns.setdefault(group, []).append(
+            f'<rect class="glow" {box}/><text x="{x + w / 2:g}" y="{y + h / 2 + size * 0.36:g}" font-size="{size}">'
+            f'{escape(text)}</text>')
+    period = 2 * math.pi / show.WAVE_SPEED
+    rules, begin = [], 0
+    for name, seconds, _ in states:
+        a, b, c, d = (100 * t / length for t in (begin, begin + fade, begin + seconds, begin + seconds + fade))
+        if begin == 0:  # fades in where the last one fades out
+            steps = f"0%{{opacity:0}}{b:.2f}%{{opacity:1}}{c:.2f}%{{opacity:1}}{d:.2f}%{{opacity:0}}100%{{opacity:0}}"
+        else:
+            steps = f"0%{{opacity:0}}{a:.2f}%{{opacity:0}}{b:.2f}%{{opacity:1}}{min(c, 100):.2f}%{{opacity:1}}"
+            steps += f"{d:.2f}%{{opacity:0}}100%{{opacity:0}}" if d < 100 else ""
+        rules.append(f".{name} {{ opacity: {int(name == 'ask')}; animation: {name} {length:g}s linear infinite; }}\n"
+                     f"@keyframes {name} {{{steps}}}")
+        begin += seconds
+    everything = "".join(f'<use href="#{group}"/>' for group in columns)
+    rest = "".join(f'<use href="#{group}"/>' for group in columns if group not in ("M1", "M2"))
+    # 0.15 to 1 as in claude_picture(); a sine is an ease-in-out from one end to the other
+    waves = ""
+    for group in columns:
+        col = int(group[1:]) if group[0] == "c" else 0
+        delay = col / show.WAVE_LENGTH / show.WAVE_SPEED - 2 * period
+        waves += f'<use href="#{group}" class="wave" style="animation-delay:{delay:.2f}s"/>'
+    colors = {"work": show.BLUE, "ask": show.RED, "done": show.GREEN, "own": (125, 125, 135)}
+    inside = {"work": waves, "done": everything, "own": everything,
+              "ask": f'<g class="blink">{rest}</g><use href="#M1" color="{_hex(show.GREEN)}"/><use href="#M2"/>'}
+    layers = "\n".join(
+        f'<g class="{name}" color="{_hex(colors[name])}"><text class="caption" x="{width / 2:g}" y="{MARGIN + 22}">'
+        f'{escape(text)}</text>{inside[name]}</g>' for name, _, text in states)
+    keys_of = "\n".join(f'<g id="{group}">{"".join(shapes)}</g>' for group, shapes in columns.items())
+    _save("keyboard-claude", width, height, "The keyboard shows a blue wave while Claude works, blinks red with a "
+          "green M1 and a red M2 when it asks for permission, and turns green when it is done",
+          [*rules, f".wave {{ animation: wave {period / 2:.4f}s ease-in-out infinite alternate; }}",
+           "@keyframes wave {from{opacity:.15}to{opacity:1}}",
+           ".blink { animation: blink 1s ease-in-out infinite; }",
+           "@keyframes blink {0%,40%{opacity:1}50%,90%{opacity:.27}100%{opacity:1}}"],
+          f'<defs>{keys_of}</defs>\n<g class="cap">{"".join(caps)}</g>\n{layers}')
+
+
+def _hex(color):
+    return "#%02x%02x%02x" % tuple(color)
 
 
 def timer():

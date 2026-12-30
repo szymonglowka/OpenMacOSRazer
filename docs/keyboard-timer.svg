@@ -2,10 +2,10 @@
 <title>The keys 1 to 0 go out one by one and blink red in the last minute</title>
 <style>
 text { font-family: -apple-system, "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif; text-anchor: middle; }
-g text { fill: currentColor; font-weight: 600; }
+text { fill: currentColor; font-weight: 600; }
 .cap { fill: #1c1c1c; }
 .glow { fill: currentColor; fill-opacity: .2; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
-.caption { fill: #f2f2f0; font-size: 25px; font-weight: 600; }
+.caption { fill: #f2f2f0; font-size: 25px; }
 .k0 { color: #7d7d87; }
 .k1 { color: #b8ff3d; animation: k1 12s step-end infinite; }
 @keyframes k1 {0.00%{color:#b8ff3d}41.67%{color:#ff6e00}75.00%{color:#000000}79.17%{color:#ff0000}83.33%{color:#000000}87.50%{color:#ff0000}91.67%{color:#000000}95.83%{color:#ff0000}}

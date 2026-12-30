@@ -2,10 +2,10 @@
 <title>F1 to F12 show the battery of the mouse</title>
 <style>
 text { font-family: -apple-system, "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif; text-anchor: middle; }
-g text { fill: currentColor; font-weight: 600; }
+text { fill: currentColor; font-weight: 600; }
 .cap { fill: #1c1c1c; }
 .glow { fill: currentColor; fill-opacity: .2; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
-.caption { fill: #f2f2f0; font-size: 25px; font-weight: 600; }
+.caption { fill: #f2f2f0; font-size: 25px; }
 .k0 { color: #7d7d87; }
 .k1 { color: #b8ff3d; animation: k1 9s step-end infinite; }
 @keyframes k1 {0.00%{color:#b8ff3d}55.56%{color:#ff6e00}77.78%{color:#ff0000}}
