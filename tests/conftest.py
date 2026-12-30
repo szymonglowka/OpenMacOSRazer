@@ -1,6 +1,7 @@
 """Shared fixtures. Tests never touch real devices, settings or login items."""
 
 import os
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import razer_common  # noqa: E402
+import razer_remap  # noqa: E402
 import settings  # noqa: E402
 from razer_protocol import calculate_crc  # noqa: E402
 
@@ -98,6 +100,7 @@ def mouse(bus):
     """A connected Basilisk V3 X HyperSpeed at 35% battery."""
     bus.add(BASILISK)
     bus.answers.update({(0x07, 0x80): [0, 0x59], (0x04, 0x85): [0, 0x0C, 0x80, 0x0C, 0x80],
+                        (0x04, 0x86): [1, 2, 2, 1, 3, 32, 3, 32, 0, 0, 2, 12, 128, 12, 128],
                         (0x00, 0x85): [1], (0x00, 0x81): [1, 0], (0x0F, 0x84): [1, 1, 0x54],
                         (0x0F, 0x82): [0, 1, 1, 0, 0, 1, 10, 20, 30]})
     return razer_common.scan_razer_devices()[0]
@@ -114,3 +117,12 @@ def keyboard(bus):
 def isolated_config(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "CONFIG_DIR", str(tmp_path))
     monkeypatch.setattr(settings, "CONFIG_FILE", str(tmp_path / "settings.json"))
+
+
+@pytest.fixture(autouse=True)
+def hidutil(monkeypatch):
+    """Records key mappings instead of changing the keyboard of the developer."""
+    calls = []
+    monkeypatch.setattr(razer_remap, "subprocess", SimpleNamespace(
+        run=lambda command, **_: calls.append(command), SubprocessError=subprocess.SubprocessError))
+    return calls

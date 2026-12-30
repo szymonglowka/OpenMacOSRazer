@@ -1,5 +1,20 @@
 # Changelog
 
+## 1.3.0
+
+### Added
+- Per-key colors for 98 keyboards and laptops.
+- DPI steps: choose the values that the DPI buttons of the mouse switch between.
+- Profiles for all connected devices, in the settings window and the menu bar.
+- Key remapping for a single keyboard, done by macOS.
+- Battery history and an estimate of the time left.
+- Optional: turn lights off while the Mac or its screen sleeps.
+- A link to report how an untested device works, with the details filled in.
+- The build script can sign and notarize the app, given an Apple Developer ID certificate.
+
+### Changed
+- Remembered effects moved to `~/.config/razer-battery/devices.json`.
+
 ## 1.2.0
 
 - The downloadable app now includes the settings window: choose **Lighting and Device Settings…** in its menu.

@@ -14,6 +14,7 @@ DEFAULTS = {
     "poll_interval": 300,
     "low_battery_threshold": 20,
     "low_battery_notify": True,
+    "lights_off_on_sleep": False,
     "display_mode": "icon_percent",  # icon_percent | percent_only | icon_only
 }
 
@@ -21,6 +22,7 @@ SETTING_TYPES = {
     "poll_interval": int,
     "low_battery_threshold": int,
     "low_battery_notify": bool,
+    "lights_off_on_sleep": bool,
     "display_mode": str,
 }
 

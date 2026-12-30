@@ -118,7 +118,8 @@ class TestExchange:
 class TestOperations:
     def test_read_state(self, mouse):
         assert razer.read_state(mouse, "scroll") == {
-            "firmware": "1.0", "battery": 35, "charging": False, "dpi": (3200, 3200), "poll_rate": 1000,
+            "firmware": "1.0", "battery": 35, "charging": False, "dpi": (3200, 3200),
+            "stages": (2, [(800, 800), (3200, 3200)]), "poll_rate": 1000,
             "brightness": 33, "effect": {"effect": "static", "color": (10, 20, 30)}}
 
     def test_settings_survive_a_round_trip(self, mouse, keyboard):
@@ -142,6 +143,26 @@ class TestOperations:
         for device, zone in ((mouse, "scroll"), (keyboard, "all")):
             razer.set_effect(device, zone, **state)
             assert razer.get_effect(device, zone) == state
+
+    def test_dpi_stages_survive_a_round_trip(self, mouse):
+        razer.set_dpi_stages(mouse, 1, [(400, 400), (1600, 800)])
+        assert razer.get_dpi_stages(mouse) == (1, [(400, 400), (1600, 800)])
+
+    def test_invalid_dpi_stages_never_reach_the_device(self, bus, mouse, keyboard):
+        for device, active, stages in ((mouse, 1, []), (mouse, 3, [(400, 400)] * 2), (mouse, 1, [(400, 400)] * 6),
+                                       (mouse, 1, [(50, 400)]), (keyboard, 1, [(400, 400)])):
+            with pytest.raises(razer.RazerError):
+                razer.set_dpi_stages(device, active, stages)
+        assert bus.sent == []
+
+    def test_key_colors(self, bus, keyboard, mouse):
+        razer.set_key_colors(keyboard, {(1, 2): (9, 8, 7)})
+        rows = [r for _, r in bus.sent if (r[6], r[7]) == (0x0F, 0x03)]
+        assert len(rows) == 8
+        assert rows[1][8:13] == bytes([0, 0, 1, 0, 22]) and rows[1][19:22] == bytes([9, 8, 7])
+        assert razer.get_effect(keyboard, "all") == {"effect": "custom"}
+        with pytest.raises(razer.RazerError):
+            razer.set_key_colors(mouse, {})
 
     def test_charging(self, bus):
         bus.add(0x00AB)  # Basilisk V3 Pro (Wireless)

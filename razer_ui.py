@@ -1,17 +1,23 @@
 #!/usr/bin/env python3
 """Settings window: lighting, brightness, DPI and polling rate."""
 
+import html
 import logging
+import platform
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import urlencode
 
 from PyQt6.QtCore import QObject, QSettings, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor
 from PyQt6.QtWidgets import (
-    QButtonGroup, QColorDialog, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QLabel,
-    QMainWindow, QPushButton, QRadioButton, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
+    QButtonGroup, QColorDialog, QComboBox, QFormLayout, QGroupBox, QHBoxLayout, QInputDialog, QLabel, QLineEdit,
+    QMainWindow, QMessageBox, QPushButton, QRadioButton, QSlider, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
 )
 
 import razer_common as razer
+import razer_history
+import razer_state
+from razer_dialogs import BatteryChart, KeyColorsDialog, RemapDialog
 
 logger = logging.getLogger(__name__)
 
@@ -23,6 +29,7 @@ EFFECT_LABELS = {
     "spectrum": "Spectrum cycling",
     "wave": "Wave",
     "reactive": "Reactive",
+    "custom": "Per-key colors",
     "none": "Off",
 }
 ZONE_LABELS = {"all": "Whole device", "scroll": "Scroll wheel", "logo": "Logo",
@@ -30,6 +37,14 @@ ZONE_LABELS = {"all": "Whole device", "scroll": "Scroll wheel", "logo": "Logo",
 COLOR_EFFECTS = {"static", "breathing", "breathing_dual", "reactive"}
 SPEED_LABELS = {1: "Short", 2: "Medium", 3: "Long", 4: "Very long"}
 ISSUES_URL = "https://github.com/szymonglowka/OpenMacOSRazer/issues"
+
+
+def report_url(device, firmware) -> str:
+    """A pre-filled GitHub form. Nothing is sent until the user submits it there."""
+    line = f"{device['name']} [1532:{device['pid']:04X}] firmware={firmware or 'unknown'}"
+    return f"{ISSUES_URL}/new?" + urlencode({
+        "template": "device_report.yml", "title": f"Device report: {device['name']}", "device": line,
+        "version": f"App {razer.VERSION}, macOS {platform.mac_ver()[0]}"})
 
 
 class DeviceWorker(QObject):
@@ -142,10 +157,15 @@ class MainWindow(QMainWindow):
         top.addWidget(self.device_combo, 1)
         top.addWidget(self.btn_refresh)
         layout.addLayout(top)
+        layout.addLayout(self._build_profiles())
 
         self.info = QLabel()
         self.info.setWordWrap(True)
+        self.info.setOpenExternalLinks(True)
         layout.addWidget(self.info)
+        self.chart = BatteryChart()
+        self.chart.hide()
+        layout.addWidget(self.chart)
 
         self.pages = QStackedWidget()
         layout.addWidget(self.pages, 1)
@@ -167,6 +187,24 @@ class MainWindow(QMainWindow):
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
 
+    def _build_profiles(self):
+        row = QHBoxLayout()
+        self.profile_combo = QComboBox()
+        self.profile_combo.setAccessibleName("Profile")
+        self.profile_combo.setPlaceholderText("None yet")
+        self.btn_profile_apply = QPushButton("Apply")
+        self.btn_profile_save = QPushButton("Save As…")
+        self.btn_profile_delete = QPushButton("Delete")
+        self.btn_profile_apply.clicked.connect(self._apply_profile)
+        self.btn_profile_save.clicked.connect(self._save_profile)
+        self.btn_profile_delete.clicked.connect(self._delete_profile)
+        row.addWidget(QLabel("Profile"))
+        row.addWidget(self.profile_combo, 1)
+        for button in (self.btn_profile_apply, self.btn_profile_save, self.btn_profile_delete):
+            row.addWidget(button)
+        self._show_profiles()
+        return row
+
     def _build_lighting(self):
         self.lighting = QGroupBox("Lighting")
         self.lighting_form = form = QFormLayout(self.lighting)
@@ -186,6 +224,10 @@ class MainWindow(QMainWindow):
         self.color2_button.changed.connect(self._apply_effect)
         form.addRow("Color", self.color_button)
         form.addRow("Second color", self.color2_button)
+
+        self.btn_keys = QPushButton("Edit Key Colors…")
+        self.btn_keys.clicked.connect(self._edit_key_colors)
+        form.addRow("Keys", self.btn_keys)
 
         self.speed_combo = QComboBox()
         for value, label in SPEED_LABELS.items():
@@ -228,9 +270,18 @@ class MainWindow(QMainWindow):
         self.dpi_spin.setKeyboardTracking(False)
         self.dpi_spin.valueChanged.connect(lambda _: self._loading or self.dpi_timer.start())
         form.addRow("Sensitivity (DPI)", self.dpi_spin)
+        self.stages_edit = QLineEdit()
+        self.stages_edit.setMinimumWidth(220)
+        self.stages_edit.setToolTip("The values the DPI buttons of the mouse switch between: up to 5, "
+                                    "separated by commas")
+        self.stages_edit.editingFinished.connect(self._apply_stages)
+        form.addRow("DPI button steps", self.stages_edit)
         self.poll_combo = QComboBox()
         self.poll_combo.activated.connect(lambda _: self._apply_poll_rate())
         form.addRow("Polling rate", self.poll_combo)
+        self.btn_remap = QPushButton("Remap Keys…")
+        self.btn_remap.clicked.connect(self._edit_key_mapping)
+        form.addRow("Keys", self.btn_remap)
         return self.performance
 
     @staticmethod
@@ -246,6 +297,7 @@ class MainWindow(QMainWindow):
         for device in devices:
             self.device_combo.addItem(device["name"], device)
         self.device_combo.setEnabled(bool(devices))
+        self.btn_profile_save.setEnabled(bool(devices))
         if not devices:
             self._show_empty()
             return
@@ -265,6 +317,7 @@ class MainWindow(QMainWindow):
             text = "<b>No Razer device found</b><br>Connect one and press Refresh."
         self.empty.setText(text)
         self.info.clear()
+        self.chart.hide()
         self.status.clear()
         self.pages.setCurrentIndex(0)
 
@@ -295,9 +348,15 @@ class MainWindow(QMainWindow):
         self._loading = False
         self._set_row_visible(self.performance_form, self.dpi_spin, bool(dpi))
         self._set_row_visible(self.performance_form, self.poll_combo, bool(poll))
-        self.performance.setVisible(bool(dpi or poll))
+        self._set_row_visible(self.performance_form, self.stages_edit, "stages" in spec)
+        remap = spec["type"] in ("keyboard", "keypad")
+        self._set_row_visible(self.performance_form, self.btn_remap, remap)
+        self.performance.setVisible(bool(dpi or poll or remap))
+        self.stages_edit.clear()
+        self.active_stage, self.stages = 1, []
+        self.chart.set_points(razer_history.load(device["pid"]))
 
-        if zones or dpi or poll or razer.has_battery(device):
+        if zones or dpi or poll or remap or razer.has_battery(device):
             self.pages.setCurrentIndex(1)
         else:
             self.empty.setText("<b>Nothing to configure</b><br>This device is recognized, "
@@ -305,17 +364,17 @@ class MainWindow(QMainWindow):
             self.pages.setCurrentIndex(0)
         self._load_state()
 
-    def _load_state(self):
-        """Fill the controls with what the device reports."""
+    def _load_state(self, message=""):
+        """Fill the controls with what the device reports, then show `message`."""
         device, zone = self.get_selected_device(), self.zone_combo.currentData()
         effects = device["spec"].get("zones", {}).get(zone, {})
         self.effect_combo.clear()
         for effect, label in EFFECT_LABELS.items():
-            if effect in effects.get("effects", {}):
+            if effect in effects.get("effects", {}) or effect == "custom" and "frame" in device["spec"]:
                 self.effect_combo.addItem(label, effect)
         self._set_row_visible(self.lighting_form, self.effect_combo, self.effect_combo.count() > 0)
         self._set_row_visible(self.lighting_form, self.brightness_row, "brightness" in effects)
-        self._restore_effect(self._saved_effect(device, zone))
+        self._restore_effect(razer_state.saved_effect(device["pid"], zone))
         self._show_info(device, {})
         self._set_status("Reading settings…")
         self._generation += 1
@@ -324,6 +383,8 @@ class MainWindow(QMainWindow):
         def loaded(state, error):
             if generation == self._generation:  # the user may have moved on
                 self._state_loaded(device, state, error)
+                if message and not error:
+                    self._set_status(message)
 
         self.worker.submit(lambda: razer.read_state(device, zone), loaded)
 
@@ -334,6 +395,8 @@ class MainWindow(QMainWindow):
         self._loading = True
         if state["dpi"]:
             self.dpi_spin.setValue(state["dpi"][0])
+        if state["stages"]:
+            self._show_stages(*state["stages"])
         if state["poll_rate"]:
             self.poll_combo.setCurrentIndex(self.poll_combo.findData(state["poll_rate"]))
         if state["brightness"] is not None:
@@ -347,11 +410,14 @@ class MainWindow(QMainWindow):
     def _show_info(self, device, state):
         parts = []
         if state.get("battery") is not None:
-            parts.append(f"Battery {state['battery']}%" + (", charging" if state["charging"] else ""))
+            left = razer_history.describe(razer_history.seconds_left(razer_history.load(device["pid"])))
+            parts.append(f"Battery {state['battery']}%" + (", charging" if state["charging"]
+                                                           else f", {left}" if left else ""))
         if state.get("firmware"):
             parts.append(f"Firmware {state['firmware']}")
         if device["pid"] not in razer.VERIFIED_PIDS:
-            parts.append("Not yet tested on real hardware")
+            url = html.escape(report_url(device, state.get("firmware")))
+            parts.append(f'Not yet tested on real hardware. <a href="{url}">Tell us how it works</a>')
         self.info.setText("  ·  ".join(parts))
 
     # --- Effects ---
@@ -362,17 +428,11 @@ class MainWindow(QMainWindow):
     def _update_effect_rows(self):
         effect = self.effect_combo.currentData()
         for field, visible in ((self.color_button, effect in COLOR_EFFECTS),
+                               (self.btn_keys, effect == "custom"),
                                (self.color2_button, effect == "breathing_dual"),
                                (self.speed_combo, effect == "reactive"),
                                (self.direction_row, effect == "wave")):
             self._set_row_visible(self.lighting_form, field, visible)
-
-    def _effect_key(self, device, zone):
-        return f"effects/{device['pid']:04X}/{zone}"
-
-    def _saved_effect(self, device, zone):
-        saved = self.store.value(self._effect_key(device, zone))
-        return saved if isinstance(saved, dict) else {}
 
     def _restore_effect(self, state):
         index = self.effect_combo.findData(state.get("effect"))
@@ -393,11 +453,92 @@ class MainWindow(QMainWindow):
         effect = self.effect_combo.currentData()
         if not device or not effect:
             return
+        if effect == "custom":
+            self._apply_key_colors(device, razer_state.key_colors(device["pid"]) or self._plain_colors(device))
+            return
         args = {"color": self.color_button.color(), "color2": self.color2_button.color(),
                 "speed": self.speed_combo.currentData(), "reverse": self.reverse.isChecked()}
-        self.store.setValue(self._effect_key(device, zone), {"effect": effect, **args})
+        razer_state.remember_effect(device["pid"], zone, {"effect": effect, **args})
         self._apply(lambda: razer.set_effect(device, zone, effect, **args),
                     f"{EFFECT_LABELS[effect]} applied")
+
+    def _plain_colors(self, device):
+        frame = device["spec"]["frame"]
+        return {(r, c): self.color_button.color() for r in range(frame["rows"]) for c in range(frame["cols"])}
+
+    def _apply_key_colors(self, device, colors):
+        pid = device["pid"]
+        razer_state.remember_key_colors(pid, colors)
+        razer_state.remember_effect(pid, "all", {"effect": "custom"})
+        self._apply(lambda: razer.set_key_colors(device, colors), "Key colors applied")
+
+    def _edit_key_colors(self):
+        device = self.get_selected_device()
+        colors = razer_state.key_colors(device["pid"]) or self._plain_colors(device)
+        dialog = KeyColorsDialog(self, device, colors, ColorButton("Color", self.color_button.color()))
+        timer = self._debounce(lambda: self._apply_key_colors(device, dict(dialog.grid.colors)))
+        dialog.grid.painted.connect(timer.start)
+        dialog.exec()
+        if timer.isActive():
+            timer.stop()
+            self._apply_key_colors(device, dict(dialog.grid.colors))
+        timer.deleteLater()
+
+    def _edit_key_mapping(self):
+        device = self.get_selected_device()
+        dialog = RemapDialog(self, device, razer_state.key_mapping(device["pid"]))
+        if dialog.exec():
+            mapping = dialog.mapping()
+            self._apply(lambda: razer_state.set_key_mapping(device["pid"], mapping),
+                        "Key mapping applied" if mapping else "Key mapping removed")
+
+    # --- Profiles ---
+    def _show_profiles(self, select=None):
+        names = razer_state.profile_names()
+        self.profile_combo.clear()
+        self.profile_combo.addItems(names)
+        if select in names:
+            self.profile_combo.setCurrentText(select)
+        for widget in (self.profile_combo, self.btn_profile_apply, self.btn_profile_delete):
+            widget.setEnabled(bool(names))
+
+    def _devices(self):
+        return [self.device_combo.itemData(i) for i in range(self.device_combo.count())]
+
+    def _apply_profile(self):
+        name, devices = self.profile_combo.currentText(), self._devices()
+
+        def done(_, error):
+            if error or not devices:
+                self._set_status(error or "Connect a device first.", True)
+            else:
+                self._load_state(f"Profile “{name}” applied")
+
+        self.worker.submit(lambda: razer_state.apply_profile(name, devices), done)
+
+    def _save_profile(self):
+        name, ok = QInputDialog.getText(self, "Save profile", "Saves the current settings of all connected devices.\n"
+                                        "Use an existing name to replace that profile.",
+                                        text=self.profile_combo.currentText())
+        name = name.strip()
+        if not ok or not name:
+            return
+        devices = self._devices()
+
+        def done(_, error):
+            self._show_profiles(name)
+            self._set_status(error or f"Profile “{name}” saved", bool(error))
+
+        self._set_status("Saving profile…")
+        self.worker.submit(lambda: razer_state.save_profile(name, devices), done)
+
+    def _delete_profile(self):
+        name = self.profile_combo.currentText()
+        answer = QMessageBox.question(self, "Delete profile", f"Delete the profile “{name}”?")
+        if answer == QMessageBox.StandardButton.Yes:
+            razer_state.delete_profile(name)
+            self._show_profiles()
+            self._set_status(f"Profile “{name}” deleted")
 
     # --- Brightness, DPI, polling rate ---
     def _brightness_changed(self, value):
@@ -414,6 +555,40 @@ class MainWindow(QMainWindow):
         device, value = self.get_selected_device(), self.dpi_spin.value()
         if device:
             self._apply(lambda: razer.set_dpi(device, value), f"DPI set to {value}")
+
+    def _show_stages(self, active, stages):
+        self.active_stage, self.stages = active, [tuple(s) for s in stages]
+        self.stages_edit.setText(", ".join(str(x) if x == y else f"{x}x{y}" for x, y in self.stages))
+
+    def _apply_stages(self):
+        device = self.get_selected_device()
+        try:
+            values = [[int(v) for v in part.lower().split("x")] for part in self.stages_edit.text().split(",")]
+            stages = [(v[0], v[-1]) for v in values if len(v) <= 2]
+            if len(stages) != len(values):
+                raise ValueError
+        except ValueError:
+            self._set_status("Enter DPI steps as numbers separated by commas, for example 800, 1600, 3200.", True)
+            return
+        if stages == self.stages:
+            return
+        active = min(self.active_stage, len(stages))
+
+        def work():
+            razer.set_dpi_stages(device, active, stages)
+            return razer.get_dpi(device)
+
+        def done(dpi, error):
+            if not error:
+                self.stages = stages
+                self._loading = True
+                if dpi:
+                    self.dpi_spin.setValue(dpi[0])
+                self._loading = False
+            self._set_status(error or "DPI steps saved in the mouse", bool(error))
+
+        self._generation += 1
+        self.worker.submit(work, done)
 
     def _apply_poll_rate(self):
         device, rate = self.get_selected_device(), self.poll_combo.currentData()

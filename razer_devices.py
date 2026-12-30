@@ -637,6 +637,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 63, 'rates': [125, 500, 1000]},
         'dpi': {'max': 16000, 'tid': 63, 'store': 0},
+        'stages': 255,
     },
     0x005A: {
         'name': 'Razer Lancehead (Wireless)',
@@ -690,6 +691,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 63, 'rates': [125, 500, 1000]},
         'dpi': {'max': 16000, 'tid': 63, 'store': 0},
+        'stages': 255,
     },
     0x005B: {
         'name': 'Razer Abyssus V2',
@@ -824,6 +826,7 @@ DEVICES = {
         'wave_dirs': [1, 2],
         'poll': {'version': 1, 'tid': 63, 'rates': [125, 500, 1000]},
         'dpi': {'max': 16000, 'tid': 63, 'store': 0},
+        'stages': 255,
     },
     0x0062: {
         'name': 'Razer Atheris (Receiver)',
@@ -834,6 +837,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 7200, 'tid': 31, 'store': 0},
+        'stages': 255,
     },
     0x0064: {
         'name': 'Razer Basilisk',
@@ -883,6 +887,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'poll': {'version': 1, 'tid': 63, 'rates': [125, 500, 1000]},
         'dpi': {'max': 6400, 'tid': 63, 'store': 0},
+        'stages': 255,
     },
     0x0067: {
         'name': 'Razer Naga Trinity',
@@ -1079,6 +1084,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 63, 'rates': [125, 500, 1000]},
         'dpi': {'max': 16000, 'tid': 63, 'store': 0},
+        'stages': 255,
     },
     0x0070: {
         'name': 'Razer Lancehead Wireless (Wired)',
@@ -1132,6 +1138,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 63, 'rates': [125, 500, 1000]},
         'dpi': {'max': 16000, 'tid': 63, 'store': 0},
+        'stages': 255,
     },
     0x0071: {
         'name': 'Razer DeathAdder Essential (White Edition)',
@@ -1225,6 +1232,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 16000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x0078: {
         'name': 'Razer Viper',
@@ -1245,6 +1253,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'poll': {'version': 1, 'tid': 255, 'rates': [125, 500, 1000]},
         'dpi': {'max': 16000, 'tid': 255, 'store': 0},
+        'stages': 255,
     },
     0x007A: {
         'name': 'Razer Viper Ultimate (Wired)',
@@ -1267,6 +1276,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 255, 'rates': [125, 500, 1000]},
         'dpi': {'max': 20000, 'tid': 255, 'store': 0},
+        'stages': 255,
     },
     0x007B: {
         'name': 'Razer Viper Ultimate (Wireless)',
@@ -1289,6 +1299,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 255, 'rates': [125, 500, 1000]},
         'dpi': {'max': 20000, 'tid': 255, 'store': 0},
+        'stages': 255,
     },
     0x007C: {
         'name': 'Razer DeathAdder V2 Pro (Wired)',
@@ -1311,6 +1322,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 63, 'rates': [125, 500, 1000]},
         'dpi': {'max': 20000, 'tid': 63, 'store': 0},
+        'stages': 255,
     },
     0x007D: {
         'name': 'Razer DeathAdder V2 Pro (Wireless)',
@@ -1333,6 +1345,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 63, 'rates': [125, 500, 1000]},
         'dpi': {'max': 20000, 'tid': 63, 'store': 0},
+        'stages': 255,
     },
     0x007E: {
         'name': 'Razer Mouse Dock',
@@ -1360,6 +1373,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 16000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x0083: {
         'name': 'Razer Basilisk X HyperSpeed',
@@ -1370,6 +1384,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 255, 'rates': [125, 500, 1000]},
         'dpi': {'max': 16000, 'tid': 255, 'store': 0},
+        'stages': 255,
     },
     0x0084: {
         'name': 'Razer DeathAdder V2',
@@ -1550,6 +1565,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'poll': {'version': 1, 'tid': 255, 'rates': [125, 500, 1000]},
         'dpi': {'max': 8500, 'tid': 255, 'store': 0},
+        'stages': 255,
     },
     0x008C: {
         'name': 'Razer DeathAdder V2 Mini',
@@ -1570,6 +1586,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'poll': {'version': 1, 'tid': 63, 'rates': [125, 500, 1000]},
         'dpi': {'max': 8500, 'tid': 63, 'store': 0},
+        'stages': 255,
     },
     0x008D: {
         'name': 'Razer Naga Left Handed Edition 2020',
@@ -1652,6 +1669,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 20000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x0090: {
         'name': 'Razer Naga Pro (Wireless)',
@@ -1693,6 +1711,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 20000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x0091: {
         'name': 'Razer Viper 8KHz',
@@ -1713,6 +1732,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000, 2000, 4000, 8000], 'tid2': 255},
         'dpi': {'max': 20000, 'tid': 255, 'store': 0},
+        'stages': 255,
     },
     0x0094: {
         'name': 'Razer Orochi V2 (Receiver)',
@@ -1723,6 +1743,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 18000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x0095: {
         'name': 'Razer Orochi V2 (Bluetooth)',
@@ -1733,6 +1754,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 18000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x0096: {
         'name': 'Razer Naga X',
@@ -1764,6 +1786,7 @@ DEVICES = {
         'wave_dirs': [1, 2],
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 18000, 'tid': 31, 'store': 0},
+        'stages': 255,
     },
     0x0098: {
         'name': 'Razer DeathAdder Essential (2021)',
@@ -1806,6 +1829,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 26000, 'tid': 31, 'store': 0},
+        'stages': 255,
     },
     0x009A: {
         'name': 'Razer Pro Click Mini (Receiver)',
@@ -1816,6 +1840,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 12000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x009C: {
         'name': 'Razer DeathAdder V2 X HyperSpeed',
@@ -1826,6 +1851,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 14000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x009E: {
         'name': 'Razer Viper Mini SE (Wired)',
@@ -1836,6 +1862,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000], 'tid2': 31},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x009F: {
         'name': 'Razer Viper Mini SE (Wireless)',
@@ -1846,6 +1873,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000, 2000, 4000, 8000], 'tid2': 31},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00A1: {
         'name': 'Razer DeathAdder V2 Lite',
@@ -1866,6 +1894,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 8500, 'tid': 31, 'store': 0},
+        'stages': 255,
     },
     0x00A3: {
         'name': 'Razer Cobra',
@@ -1886,6 +1915,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'poll': {'version': 1, 'tid': 255, 'rates': [125, 500, 1000]},
         'dpi': {'max': 8500, 'tid': 255, 'store': 0},
+        'stages': 255,
     },
     0x00A4: {
         'name': 'Razer Mouse Dock Pro',
@@ -1907,6 +1937,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00A6: {
         'name': 'Razer Viper V2 Pro (Wireless)',
@@ -1917,6 +1948,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00A7: {
         'name': 'Razer Naga V2 Pro (Wired)',
@@ -1943,6 +1975,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00A8: {
         'name': 'Razer Naga V2 Pro (Wireless)',
@@ -1969,6 +2002,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00AA: {
         'name': 'Razer Basilisk V3 Pro (Wired)',
@@ -2000,6 +2034,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00AB: {
         'name': 'Razer Basilisk V3 Pro (Wireless)',
@@ -2031,6 +2066,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00AF: {
         'name': 'Razer Cobra Pro (Wired)',
@@ -2062,6 +2098,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00B0: {
         'name': 'Razer Cobra Pro (Wireless)',
@@ -2093,6 +2130,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00B2: {
         'name': 'Razer DeathAdder V3',
@@ -2101,6 +2139,7 @@ DEVICES = {
         'tid': 31,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000, 2000, 4000, 8000], 'tid2': 31},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00B3: {
         'name': 'Razer HyperPolling Wireless Dongle',
@@ -2111,6 +2150,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000, 2000, 4000, 8000], 'tid2': 255},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00B4: {
         'name': 'Razer Naga V2 HyperSpeed (Receiver)',
@@ -2121,6 +2161,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00B6: {
         'name': 'Razer DeathAdder V3 Pro (Wired)',
@@ -2131,6 +2172,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00B7: {
         'name': 'Razer DeathAdder V3 Pro (Wireless)',
@@ -2141,6 +2183,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00B8: {
         'name': 'Razer Viper V3 HyperSpeed',
@@ -2151,6 +2194,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00B9: {
         'name': 'Razer Basilisk V3 X HyperSpeed',
@@ -2174,6 +2218,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 18000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00BE: {
         'name': 'Razer DeathAdder V4 Pro (Wired)',
@@ -2184,6 +2229,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000, 2000, 4000, 8000], 'tid2': 31},
         'dpi': {'max': 45000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00BF: {
         'name': 'Razer DeathAdder V4 Pro (Wireless)',
@@ -2194,6 +2240,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000, 2000, 4000, 8000], 'tid2': 31},
         'dpi': {'max': 45000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00C0: {
         'name': 'Razer Viper V3 Pro (Wired)',
@@ -2204,6 +2251,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00C1: {
         'name': 'Razer Viper V3 Pro (Wireless)',
@@ -2214,6 +2262,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000, 2000, 4000, 8000], 'tid2': 31},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00C2: {
         'name': 'Razer DeathAdder V3 Pro (Wired)',
@@ -2224,6 +2273,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00C3: {
         'name': 'Razer DeathAdder V3 Pro (Wireless)',
@@ -2234,6 +2284,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000, 2000, 4000, 8000], 'tid2': 255},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00C4: {
         'name': 'Razer DeathAdder V3 HyperSpeed (Wired)',
@@ -2244,6 +2295,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 26000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00C5: {
         'name': 'Razer DeathAdder V3 HyperSpeed (Wireless)',
@@ -2254,6 +2306,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 26000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00C7: {
         'name': 'Razer Pro Click V2 Vertical Edition (Wired)',
@@ -2273,6 +2326,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00C8: {
         'name': 'Razer Pro Click V2 Vertical Edition (Wireless)',
@@ -2292,6 +2346,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00CB: {
         'name': 'Razer Basilisk V3 35K',
@@ -2321,6 +2376,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00CC: {
         'name': 'Razer Basilisk V3 Pro 35K (Wired)',
@@ -2352,6 +2408,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00CD: {
         'name': 'Razer Basilisk V3 Pro 35K (Wireless)',
@@ -2383,6 +2440,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00D0: {
         'name': 'Razer Pro Click V2 (Wired)',
@@ -2402,6 +2460,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00D1: {
         'name': 'Razer Pro Click V2 (Wireless)',
@@ -2421,6 +2480,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 30000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00D3: {
         'name': 'Razer Basilisk Mobile (Wired)',
@@ -2437,6 +2497,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 18000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00D4: {
         'name': 'Razer Basilisk Mobile (Receiver)',
@@ -2453,6 +2514,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 18000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00D6: {
         'name': 'Razer Basilisk V3 Pro 35K Phantom Green Edition (Wired)',
@@ -2478,6 +2540,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00D7: {
         'name': 'Razer Basilisk V3 Pro 35K Phantom Green Edition (Wireless)',
@@ -2503,6 +2566,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00DA: {
         'name': 'Razer Cobra HyperSpeed (Wired)',
@@ -2528,6 +2592,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 26000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00DB: {
         'name': 'Razer Cobra HyperSpeed (Wireless)',
@@ -2553,6 +2618,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 26000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00DE: {
         'name': 'Razer Viper V3 Pro SE (Wired)',
@@ -2563,6 +2629,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00DF: {
         'name': 'Razer Viper V3 Pro SE (Wireless)',
@@ -2573,6 +2640,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 35000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00E0: {
         'name': 'Razer Orochi V2 2026 (Receiver)',
@@ -2583,6 +2651,7 @@ DEVICES = {
         'charging': False,
         'poll': {'version': 1, 'tid': 31, 'rates': [125, 500, 1000]},
         'dpi': {'max': 18000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00E5: {
         'name': 'Razer Viper V4 Pro (Wired)',
@@ -2593,6 +2662,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000, 2000, 4000, 8000], 'tid2': 31},
         'dpi': {'max': 50000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00E6: {
         'name': 'Razer Viper V4 Pro (Wireless)',
@@ -2603,6 +2673,7 @@ DEVICES = {
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 500, 1000, 2000, 4000, 8000], 'tid2': 31},
         'dpi': {'max': 50000, 'tid': 31, 'store': 0},
+        'stages': 31,
     },
     0x00F1: {
         'name': 'Razer Mouse Dock V2 Pro',
@@ -2766,6 +2837,7 @@ DEVICES = {
             }, 'brightness': ['std', 255, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0204: {
         'name': 'Razer DeathStalker Chroma',
@@ -2803,6 +2875,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0207: {
         'name': 'Razer Orbweaver Chroma',
@@ -2821,6 +2894,7 @@ DEVICES = {
             }, 'brightness': ['std', 255, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 63, 'show_tid': 63, 'rows': 5, 'cols': 22, 'silent': False},
     },
     0x0208: {
         'name': 'Razer Tartarus Chroma',
@@ -2857,6 +2931,7 @@ DEVICES = {
             }, 'brightness': ['std', 255, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x020F: {
         'name': 'Razer Blade (QHD)',
@@ -2876,6 +2951,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0210: {
         'name': 'Razer Blade Pro (Late 2016)',
@@ -2895,6 +2971,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0211: {
         'name': 'Razer BlackWidow Chroma (Overwatch)',
@@ -2914,6 +2991,7 @@ DEVICES = {
             }, 'brightness': ['std', 255, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0214: {
         'name': 'Razer BlackWidow Ultimate 2016',
@@ -2932,6 +3010,7 @@ DEVICES = {
             }, 'brightness': ['std', 255, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0215: {
         'name': 'Razer Core',
@@ -2970,6 +3049,7 @@ DEVICES = {
             }, 'brightness': ['std', 255, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0217: {
         'name': 'Razer BlackWidow X Ultimate',
@@ -2988,6 +3068,7 @@ DEVICES = {
             }, 'brightness': ['std', 255, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x021A: {
         'name': 'Razer BlackWidow X Tournament Edition Chroma',
@@ -3007,6 +3088,7 @@ DEVICES = {
             }, 'brightness': ['std', 255, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x021E: {
         'name': 'Razer Ornata Chroma',
@@ -3026,6 +3108,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x021F: {
         'name': 'Razer Ornata',
@@ -3042,6 +3125,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0220: {
         'name': 'Razer Blade Stealth (Late 2016)',
@@ -3061,6 +3145,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0221: {
         'name': 'Razer BlackWidow Chroma V2',
@@ -3080,6 +3165,7 @@ DEVICES = {
             }, 'brightness': ['std', 255, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0224: {
         'name': 'Razer Blade (Late 2016)',
@@ -3099,6 +3185,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 63, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0225: {
         'name': 'Razer Blade Pro (2017)',
@@ -3118,6 +3205,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 25, 'silent': False},
     },
     0x0226: {
         'name': 'Razer Huntsman Elite',
@@ -3137,6 +3225,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 9, 'cols': 22, 'silent': False},
     },
     0x0227: {
         'name': 'Razer Huntsman',
@@ -3156,6 +3245,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0228: {
         'name': 'Razer BlackWidow Elite',
@@ -3175,6 +3265,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [1, 2],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x022A: {
         'name': 'Razer Cynosa Chroma',
@@ -3194,6 +3285,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x022B: {
         'name': 'Razer Tartarus V2',
@@ -3213,6 +3305,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 4, 'cols': 6, 'silent': False},
     },
     0x022C: {
         'name': 'Razer Cynosa Chroma Pro',
@@ -3232,6 +3325,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x022D: {
         'name': 'Razer Blade Stealth (Mid 2017)',
@@ -3251,6 +3345,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x022F: {
         'name': 'Razer Blade Pro FullHD (2017)',
@@ -3270,6 +3365,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 25, 'silent': False},
     },
     0x0232: {
         'name': 'Razer Blade Stealth (Late 2017)',
@@ -3289,6 +3385,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0233: {
         'name': 'Razer Blade 15 (2018)',
@@ -3308,6 +3405,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0234: {
         'name': 'Razer Blade Pro 17 (2019)',
@@ -3327,6 +3425,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0235: {
         'name': 'Razer BlackWidow Lite',
@@ -3358,6 +3457,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0239: {
         'name': 'Razer Blade Stealth (2019)',
@@ -3394,6 +3494,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x023B: {
         'name': 'Razer Blade 15 (2018) Base Model',
@@ -3447,6 +3548,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0241: {
         'name': 'Razer BlackWidow 2019',
@@ -3466,6 +3568,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0243: {
         'name': 'Razer Huntsman Tournament Edition',
@@ -3485,6 +3588,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 18, 'silent': False},
     },
     0x0244: {
         'name': 'Razer Tartarus Pro',
@@ -3504,6 +3608,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 1, 'cols': 21, 'silent': False},
     },
     0x0245: {
         'name': 'Razer Blade 15 (Mid 2019) Mercury',
@@ -3523,6 +3628,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0246: {
         'name': 'Razer Blade 15 (Mid 2019) Base Model',
@@ -3576,6 +3682,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x024C: {
         'name': 'Razer Blade Pro (Late 2019)',
@@ -3595,6 +3702,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x024D: {
         'name': 'Razer Blade 15 Studio Edition (2019)',
@@ -3614,6 +3722,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x024E: {
         'name': 'Razer BlackWidow V3',
@@ -3633,6 +3742,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [1, 2],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0252: {
         'name': 'Razer Blade Stealth (Early 2020)',
@@ -3669,6 +3779,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0255: {
         'name': 'Razer Blade Base (Early 2020)',
@@ -3703,6 +3814,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0257: {
         'name': 'Razer Huntsman Mini',
@@ -3722,6 +3834,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 5, 'cols': 15, 'silent': False},
     },
     0x0258: {
         'name': 'Razer BlackWidow V3 Mini HyperSpeed (Wired)',
@@ -3743,6 +3856,7 @@ DEVICES = {
         'wave_dirs': [1, 2],
         'battery': 31,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 5, 'cols': 16, 'silent': False},
     },
     0x0259: {
         'name': 'Razer Blade Stealth (Late 2020)',
@@ -3781,6 +3895,7 @@ DEVICES = {
         'wave_dirs': [1, 2],
         'battery': 63,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x025C: {
         'name': 'Razer BlackWidow V3 Pro 2.4 Ghz Wireless',
@@ -3802,6 +3917,7 @@ DEVICES = {
         'wave_dirs': [1, 2],
         'battery': 159,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 159, 'show_tid': 159, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x025D: {
         'name': 'Razer Ornata V2',
@@ -3821,6 +3937,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [1, 2],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x025E: {
         'name': 'Razer Cynosa V2',
@@ -3840,6 +3957,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0266: {
         'name': 'Razer Huntsman V2 Analog',
@@ -3859,6 +3977,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 8, 'cols': 22, 'silent': False},
     },
     0x0268: {
         'name': 'Razer Blade Late 2020 Base',
@@ -3896,6 +4015,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 5, 'cols': 15, 'silent': False},
     },
     0x026A: {
         'name': 'Razer Book (2020)',
@@ -3933,6 +4053,7 @@ DEVICES = {
         },
         'wave_dirs': [0, 1],
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 250, 500, 1000, 2000, 4000, 8000]},
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 18, 'silent': False},
     },
     0x026C: {
         'name': 'Razer Huntsman V2',
@@ -3953,6 +4074,7 @@ DEVICES = {
         },
         'wave_dirs': [0, 1],
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 250, 500, 1000, 2000, 4000, 8000]},
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x026D: {
         'name': 'Razer Blade 15 Advanced (Early 2021)',
@@ -3972,6 +4094,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x026E: {
         'name': 'Razer Blade 17 Pro (Early 2021)',
@@ -3991,6 +4114,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x026F: {
         'name': 'Razer Blade Base (Early 2021)',
@@ -4028,6 +4152,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0271: {
         'name': 'Razer BlackWidow V3 Mini HyperSpeed (Wireless)',
@@ -4049,6 +4174,7 @@ DEVICES = {
         'wave_dirs': [1, 2],
         'battery': 159,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 159, 'show_tid': 159, 'rows': 5, 'cols': 16, 'silent': False},
     },
     0x0276: {
         'name': 'Razer Blade 15 Advanced (Mid 2021)',
@@ -4068,6 +4194,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x0279: {
         'name': 'Razer Blade 17 Pro (Mid 2021)',
@@ -4087,6 +4214,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x027A: {
         'name': 'Razer Blade Base (Early 2022)',
@@ -4124,6 +4252,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 5, 'cols': 15, 'silent': False},
     },
     0x0287: {
         'name': 'Razer BlackWidow V4',
@@ -4144,6 +4273,7 @@ DEVICES = {
         },
         'wave_dirs': [1, 2],
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 250, 500, 1000, 2000, 4000, 8000]},
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 8, 'cols': 23, 'silent': True},
     },
     0x028A: {
         'name': 'Razer Blade 15 Advanced (Early 2022)',
@@ -4163,6 +4293,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x028B: {
         'name': 'Razer Blade 17 (2022)',
@@ -4182,6 +4313,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x028C: {
         'name': 'Razer Blade 14 (2022)',
@@ -4201,6 +4333,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x028D: {
         'name': 'Razer BlackWidow V4 Pro',
@@ -4221,6 +4354,7 @@ DEVICES = {
         },
         'wave_dirs': [1, 2],
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 250, 500, 1000, 2000, 4000, 8000]},
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 8, 'cols': 23, 'silent': True},
     },
     0x028F: {
         'name': 'Razer Ornata V3 (Alternate)',
@@ -4239,6 +4373,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [1, 2],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 1, 'cols': 10, 'silent': False},
     },
     0x0290: {
         'name': 'Razer DeathStalker V2 Pro (Wireless)',
@@ -4260,6 +4395,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'battery': 159,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 159, 'show_tid': 159, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0292: {
         'name': 'Razer DeathStalker V2 Pro (Wired)',
@@ -4281,6 +4417,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'battery': 31,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0293: {
         'name': 'Razer BlackWidow V4 X',
@@ -4300,6 +4437,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [1, 2],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0294: {
         'name': 'Razer Ornata V3 X',
@@ -4335,6 +4473,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0296: {
         'name': 'Razer DeathStalker V2 Pro TKL (Wireless)',
@@ -4356,6 +4495,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'battery': 159,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 159, 'show_tid': 159, 'rows': 6, 'cols': 17, 'silent': False},
     },
     0x0298: {
         'name': 'Razer DeathStalker V2 Pro TKL (Wired)',
@@ -4377,6 +4517,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'battery': 31,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 63, 'show_tid': 63, 'rows': 6, 'cols': 17, 'silent': False},
     },
     0x029D: {
         'name': 'Razer Blade 14 (2023)',
@@ -4396,6 +4537,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x029E: {
         'name': 'Razer Blade 15 (2023)',
@@ -4415,6 +4557,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x029F: {
         'name': 'Razer Blade 16 (2023)',
@@ -4434,6 +4577,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x02A0: {
         'name': 'Razer Blade 18 (2023)',
@@ -4453,6 +4597,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x02A1: {
         'name': 'Razer Ornata V3',
@@ -4471,6 +4616,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [1, 2],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 1, 'cols': 10, 'silent': False},
     },
     0x02A2: {
         'name': 'Razer Ornata V3 X (Alternate)',
@@ -4506,6 +4652,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 1, 'cols': 8, 'silent': False},
     },
     0x02A5: {
         'name': 'Razer BlackWidow V4 75%',
@@ -4526,6 +4673,7 @@ DEVICES = {
         },
         'wave_dirs': [1, 2],
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 250, 500, 1000, 2000, 4000, 8000]},
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 16, 'silent': True},
     },
     0x02A6: {
         'name': 'Razer Huntsman V3 Pro',
@@ -4545,6 +4693,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x02A7: {
         'name': 'Razer Huntsman V3 Pro TKL',
@@ -4564,6 +4713,7 @@ DEVICES = {
             }, 'brightness': ['ext_profile', 31, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x02B0: {
         'name': 'Razer Huntsman V3 Pro Mini',
@@ -4583,6 +4733,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 5, 'cols': 15, 'silent': False},
     },
     0x02B6: {
         'name': 'Razer Blade 14 (2024)',
@@ -4602,6 +4753,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x02B8: {
         'name': 'Razer Blade 18 (2024)',
@@ -4621,6 +4773,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x02B9: {
         'name': 'Razer BlackWidow V4 Mini HyperSpeed (Wired)',
@@ -4642,6 +4795,7 @@ DEVICES = {
         'wave_dirs': [1, 2],
         'battery': 31,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 5, 'cols': 14, 'silent': False},
     },
     0x02BA: {
         'name': 'Razer BlackWidow V4 Mini HyperSpeed (Wireless)',
@@ -4663,6 +4817,7 @@ DEVICES = {
         'wave_dirs': [1, 2],
         'battery': 159,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 159, 'show_tid': 159, 'rows': 5, 'cols': 14, 'silent': False},
     },
     0x02C5: {
         'name': 'Razer Blade 14 (2025)',
@@ -4682,6 +4837,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 16, 'silent': False},
     },
     0x02C6: {
         'name': 'Razer Blade 16 (2025)',
@@ -4701,6 +4857,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 17, 'silent': False},
     },
     0x02C7: {
         'name': 'Razer Blade 18 (2025)',
@@ -4720,6 +4877,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 19, 'silent': False},
     },
     0x02CD: {
         'name': 'Razer Joro',
@@ -4741,6 +4899,7 @@ DEVICES = {
         'wave_dirs': [0, 1],
         'battery': 31,
         'charging': True,
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 16, 'silent': True},
     },
     0x02CF: {
         'name': 'Razer Huntsman V3 Pro 8KHz',
@@ -4760,6 +4919,7 @@ DEVICES = {
             }, 'brightness': ['ext_profile', 31, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x02D2: {
         'name': 'Razer BlackWidow V4 Low-profile Tenkeyless HyperSpeed (Wireless)',
@@ -4782,6 +4942,7 @@ DEVICES = {
         'battery': 159,
         'charging': True,
         'poll': {'version': 2, 'tid': 159, 'rates': [125, 250, 500, 1000]},
+        'frame': {'family': 'ext', 'tid': 159, 'show_tid': 159, 'rows': 6, 'cols': 18, 'silent': False},
     },
     0x02D4: {
         'name': 'Razer BlackWidow V4 Low-profile Tenkeyless HyperSpeed (Wired)',
@@ -4804,6 +4965,7 @@ DEVICES = {
         'battery': 31,
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 250, 500, 1000]},
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 18, 'silent': False},
     },
     0x02D5: {
         'name': 'Razer BlackWidow V4 Tenkeyless HyperSpeed (Wireless)',
@@ -4826,6 +4988,7 @@ DEVICES = {
         'battery': 159,
         'charging': True,
         'poll': {'version': 2, 'tid': 159, 'rates': [125, 250, 500, 1000]},
+        'frame': {'family': 'ext', 'tid': 159, 'show_tid': 159, 'rows': 6, 'cols': 18, 'silent': False},
     },
     0x02D7: {
         'name': 'Razer BlackWidow V4 Tenkeyless HyperSpeed (Wired)',
@@ -4848,6 +5011,7 @@ DEVICES = {
         'battery': 31,
         'charging': True,
         'poll': {'version': 2, 'tid': 31, 'rates': [125, 250, 500, 1000]},
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 18, 'silent': False},
     },
     0x02E0: {
         'name': 'Razer Blade 16 (2026)',
@@ -4867,6 +5031,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 17, 'silent': False},
     },
     0x02E1: {
         'name': 'Razer Blade 18 (2026)',
@@ -4886,6 +5051,7 @@ DEVICES = {
             }, 'brightness': ['blade', 255, 0]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'std', 'tid': 255, 'show_tid': 255, 'rows': 6, 'cols': 19, 'silent': False},
     },
     0x02E3: {
         'name': 'Razer Reclusa X Mini 65%',
@@ -4905,6 +5071,7 @@ DEVICES = {
             }, 'brightness': ['ext', 31, 5]},
         },
         'wave_dirs': [1, 2],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 5, 'cols': 16, 'silent': False},
     },
     0x02EA: {
         'name': 'Razer Huntsman V3 HE Magnetic Tenkeyless 8KHz',
@@ -4924,6 +5091,7 @@ DEVICES = {
             }, 'brightness': ['ext_profile', 31, 5]},
         },
         'wave_dirs': [0, 1],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 31, 'rows': 6, 'cols': 22, 'silent': False},
     },
     0x0501: {
         'name': 'Razer Kraken 7.1',
@@ -5007,6 +5175,7 @@ DEVICES = {
             }, 'brightness': ['ext', 63, 5]},
         },
         'wave_dirs': [1, 2],
+        'frame': {'family': 'ext', 'tid': 31, 'show_tid': 63, 'rows': 6, 'cols': 18, 'silent': False},
     },
     0x0C00: {
         'name': 'Razer Firefly (2013)',

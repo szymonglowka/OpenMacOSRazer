@@ -1,0 +1,35 @@
+name: Device report
+description: Tell us how your Razer device works with this app, good news included
+labels: [device-report]
+body:
+  - type: input
+    id: device
+    attributes:
+      label: Device
+      description: The app fills this in. Otherwise paste the line from `python3 main.py --list`.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Versions
+      placeholder: App 1.3.0, macOS 27.2
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What works?
+      description: Tick what you tried and saw working on the device itself.
+      options:
+        - label: Lighting effects and colors
+        - label: Brightness
+        - label: Per-key colors
+        - label: DPI and DPI button steps
+        - label: Polling rate
+        - label: Battery level
+  - type: textarea
+    id: problems
+    attributes:
+      label: What does not work, or looks wrong?
+      description: Leave empty if everything is fine.

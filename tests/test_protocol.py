@@ -51,6 +51,21 @@ def test_queries():
     assert p.set_dpi_report(TID, 1800, 3200).hex() == VECTORS["dpi/set"]
 
 
+def test_dpi_stages():
+    assert p.get_dpi_stages_report(TID).hex() == VECTORS["stages/get"]
+    report = p.set_dpi_stages_report(TID, 2, [(400, 400), (1600, 1800)])
+    assert report.hex() == VECTORS["stages/set"]
+    assert p.parse_dpi_stages(report[8:88]) == (2, [(400, 400), (1600, 1800)])
+    assert p.parse_dpi_stages(bytes(80)) is None
+
+
+@pytest.mark.parametrize("family", ["ext", "std"])
+def test_key_colors(family):
+    frame = {"family": family, "tid": TID, "show_tid": TID, "rows": 3, "cols": 2}
+    reports = p.frame_reports(frame, {(2, 0): (1, 2, 3), (2, 1): (4, 5, 6)})
+    assert [r.hex() for r in reports[2:]] == [VECTORS[f"frame/{family}"], VECTORS[f"frame/{family}/show"]]
+
+
 @pytest.mark.parametrize("version", [1, 2])
 def test_poll_rate(version):
     assert p.get_poll_rate_report(TID, version).hex() == VECTORS[f"poll{version}/get"]

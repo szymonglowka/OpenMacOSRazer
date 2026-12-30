@@ -1,6 +1,11 @@
 # PyInstaller recipe for "Razer Battery.app". Use scripts/build-release.sh.
 
-VERSION = "1.2.0"
+import os
+import re
+
+with open("razer_common.py") as source:
+    VERSION = re.search(r'^VERSION = "(.+)"', source.read(), re.M).group(1)
+SIGN_IDENTITY = os.environ.get("SIGN_IDENTITY")  # e.g. "Developer ID Application: Name (TEAMID)"
 
 analysis = Analysis(
     ["razer_battery_tray.py"],
@@ -8,7 +13,8 @@ analysis = Analysis(
     hiddenimports=["hid"],  # loaded through importlib, so PyInstaller cannot see it
     excludes=["tkinter", "pytest", "setuptools"],
 )
-exe = EXE(PYZ(analysis.pure), analysis.scripts, exclude_binaries=True, name="Razer Battery", console=False)
+exe = EXE(PYZ(analysis.pure), analysis.scripts, exclude_binaries=True, name="Razer Battery", console=False,
+          codesign_identity=SIGN_IDENTITY, entitlements_file="resources/entitlements.plist")
 app = BUNDLE(
     COLLECT(exe, analysis.binaries, analysis.datas, name="Razer Battery"),
     name="Razer Battery.app",

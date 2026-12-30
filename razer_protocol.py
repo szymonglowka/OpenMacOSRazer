@@ -8,6 +8,7 @@ checked against it byte for byte in tests/test_protocol.py.
 
 REPORT_LEN = 90
 VARSTORE = 0x01
+MAX_DPI_STAGES = 5
 
 STATUS_NEW = 0x00
 STATUS_BUSY = 0x01
@@ -157,6 +158,8 @@ def get_effect_report(op, profile=VARSTORE) -> bytes:
 
 def parse_effect(arguments) -> dict:
     code, mode = arguments[2], arguments[3]
+    if code == 8:
+        return {"effect": "custom"}
     effect = {0: "none", 1: "static", 3: "spectrum", 4: "wave", 5: "reactive",
               2: {0: "breathing_random", 1: "breathing", 2: "breathing_dual"}.get(mode)}.get(code)
     if effect is None:
@@ -171,6 +174,23 @@ def parse_effect(arguments) -> dict:
     if effect == "wave":
         state["direction"] = mode
     return state
+
+
+def frame_reports(frame, colors) -> list:
+    """Per-key colors. `colors` maps (row, column) to (r, g, b); the rest is dark."""
+    reports = []
+    last = frame["cols"] - 1
+    for row in range(frame["rows"]):
+        rgb = [c for col in range(frame["cols"]) for c in colors.get((row, col), (0, 0, 0))]
+        if frame["family"] == "ext":
+            reports.append(construct_razer_report(frame["tid"], 0x0F, 0x03, 0x47, [0, 0, row, 0, last, *rgb]))
+        else:
+            reports.append(construct_razer_report(frame["tid"], 0x03, 0x0B, 0x46, [0xFF, row, 0, last, *rgb]))
+    if frame["family"] == "ext":
+        show = (0x0F, 0x02, 0x0C, [0, 0, 0x08])
+    else:
+        show = (0x03, 0x0A, 0x02, [0x05, 0])
+    return reports + [construct_razer_report(frame["show_tid"], *show)]
 
 
 def active_profile_report(tid) -> bytes:
@@ -199,6 +219,32 @@ def set_dpi_report(tid, x, y) -> bytes:
     x, y = _clamp(x, 100, 50000), _clamp(y, 100, 50000)
     return construct_razer_report(tid, 0x04, 0x05, 0x07,
                                   [VARSTORE, x >> 8, x & 0xFF, y >> 8, y & 0xFF, 0, 0])
+
+
+def get_dpi_stages_report(tid) -> bytes:
+    return construct_razer_report(tid, 0x04, 0x86, 0x26, [VARSTORE])
+
+
+def set_dpi_stages_report(tid, active, stages) -> bytes:
+    """`stages` is a list of up to 5 (x, y) pairs, `active` counts from 1."""
+    if not (1 <= active <= len(stages) <= MAX_DPI_STAGES):
+        raise ValueError("Invalid DPI stages")
+    args = [VARSTORE, active, len(stages)]
+    for i, (x, y) in enumerate(stages):
+        args += [i, x >> 8, x & 0xFF, y >> 8, y & 0xFF, 0, 0]
+    return construct_razer_report(tid, 0x04, 0x06, 0x26, args)
+
+
+def parse_dpi_stages(arguments):
+    """(active stage counted from 1, [(x, y), ...]), or None if it makes no sense."""
+    active, count = arguments[1], arguments[2]
+    if not 1 <= count <= MAX_DPI_STAGES:
+        return None
+    stages = []
+    for i in range(count):
+        a = arguments[4 + 7 * i:8 + 7 * i]
+        stages.append((a[0] << 8 | a[1], a[2] << 8 | a[3]))
+    return max(1, min(active, count)), stages
 
 
 def get_poll_rate_report(tid, version) -> bytes:

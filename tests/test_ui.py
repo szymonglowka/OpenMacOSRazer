@@ -1,12 +1,18 @@
 """Settings window with real Qt widgets on the offscreen platform."""
 
+import time
+
 import pytest
 
 pytest.importorskip("PyQt6")
-from PyQt6.QtCore import QSettings  # noqa: E402
+from PyQt6.QtCore import QPoint, QSettings, Qt  # noqa: E402
+from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
 import razer_common as razer  # noqa: E402
+import razer_dialogs  # noqa: E402
+import razer_history  # noqa: E402
+import razer_state  # noqa: E402
 import razer_ui  # noqa: E402
 
 
@@ -100,6 +106,83 @@ def test_change_made_right_before_closing_is_applied(window, mouse):
     win.brightness.setValue(70)
     win.close()
     assert razer.get_brightness(mouse, "scroll") == 70
+
+
+def test_dpi_steps(window, mouse):
+    win = window()
+    assert win.stages_edit.text() == "800, 3200"
+    win.stages_edit.setText("400, 1600x800")
+    win._apply_stages()
+    settle(win)
+    assert razer.get_dpi_stages(mouse) == (2, [(400, 400), (1600, 800)])
+    win.stages_edit.setText("fast")
+    win._apply_stages()
+    assert "numbers" in win.status.text()
+
+
+def test_key_colors_are_applied_and_remembered(window, keyboard):
+    win = window()
+    pick(win.effect_combo, "custom")
+    settle(win)
+    assert win.btn_keys.isVisible()
+    assert razer.get_effect(keyboard, "all") == {"effect": "custom"}
+    win._apply_key_colors(keyboard, {(1, 2): (9, 8, 7)})
+    settle(win)
+    assert razer_state.key_colors(keyboard["pid"]) == {(1, 2): (9, 8, 7)}
+    assert window().effect_combo.currentData() == "custom"
+
+
+def test_key_grid_paints_with_mouse_and_keyboard(qt, keyboard):
+    grid = razer_dialogs.KeyGrid(keyboard["spec"]["frame"], {})
+    grid.brush = (1, 2, 3)
+    grid.resize(23 * 36, 8 * 32)
+    grid.show()
+    QTest.mouseClick(grid, Qt.MouseButton.LeftButton, pos=QPoint(2 * 36 + 5, 32 + 5))
+    QTest.keyClick(grid, Qt.Key.Key_Right)
+    QTest.keyClick(grid, Qt.Key.Key_Space)
+    assert grid.colors == {(1, 2): (1, 2, 3), (1, 3): (1, 2, 3)}
+    assert razer_dialogs.key_label(2, 2, grid.frame) == "Q"
+
+
+def test_remap_dialog_rejects_duplicate_keys(qt, keyboard):
+    dialog = razer_dialogs.RemapDialog(None, keyboard, {"F1": "Mute"})
+    dialog.add_row("F1", "Escape")
+    dialog._save()
+    assert dialog.error.text() and not dialog.result()
+    dialog._remove()
+    dialog._save()
+    assert dialog.result() and dialog.mapping() == {"F1": "Mute"}
+
+
+def test_profiles(window, mouse, monkeypatch):
+    monkeypatch.setattr(razer_ui.QInputDialog, "getText", lambda *a, **k: (" Game ", True))
+    win = window()
+    win._save_profile()
+    settle(win)
+    razer.set_dpi(mouse, 800)
+    razer.set_brightness(mouse, "scroll", 90)
+    win._apply_profile()
+    settle(win)
+    assert "applied" in win.status.text()
+    assert (razer.get_dpi(mouse), razer.get_brightness(mouse, "scroll")) == ((3200, 3200), 33)
+    monkeypatch.setattr(razer_ui.QMessageBox, "question", lambda *a: razer_ui.QMessageBox.StandardButton.Yes)
+    win._delete_profile()
+    assert razer_state.profile_names() == [] and not win.btn_profile_apply.isEnabled()
+
+
+def test_untested_device_offers_a_report(window, bus):
+    bus.add(0x0046)
+    text = window().info.text()
+    assert "Tell us how it works" in text and "template=device_report.yml" in text and "0046" in text
+
+
+def test_battery_chart(window, mouse):
+    now = int(time.time())
+    for hours, level in ((30, 60), (20, 50), (0, 40)):
+        razer_history.record(mouse["pid"], level, False, now - hours * 3600)
+    win = window()
+    assert win.chart.isVisible() and not win.chart.grab().isNull()
+    assert "about 2 days left" in win.info.text()
 
 
 def test_errors_are_shown_in_the_window(window, bus, mouse):

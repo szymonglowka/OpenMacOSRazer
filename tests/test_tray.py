@@ -7,6 +7,8 @@ import pytest
 
 pytest.importorskip("rumps")
 import razer_battery_tray as tray  # noqa: E402
+import razer_common as razer  # noqa: E402
+import razer_state  # noqa: E402
 from razer_battery_tray import Reading  # noqa: E402
 
 NAME = "Razer Basilisk V3 X HyperSpeed"
@@ -16,7 +18,7 @@ NAME = "Razer Basilisk V3 X HyperSpeed"
 def app(monkeypatch, tmp_path):
     notes = []
     monkeypatch.setattr(tray, "notify", lambda *a: notes.append(a))
-    monkeypatch.setattr(tray, "_observe_wake", lambda cb: None)
+    monkeypatch.setattr(tray, "_observe_power", lambda *a: [])
     monkeypatch.setattr(tray, "LAUNCH_AGENT_PATH", str(tmp_path / "agents" / "agent.plist"))
     monkeypatch.setattr(tray.RazerBatteryApp, "update", lambda self, _=None: None)
     app = tray.RazerBatteryApp()
@@ -144,6 +146,42 @@ def test_polling_delays(app):
         app._apply([silent()])
         delays.append(app._delay())
     assert delays == sorted(delays) and delays[-1] == tray.MAX_BACKOFF
+
+
+def test_time_left_is_shown(app):
+    reading = ok(35)
+    reading.time_left = "about 5 days left"
+    app._apply([reading])
+    assert f"{NAME}: 35%, about 5 days left" in labels(app)
+
+
+def test_lights_go_off_for_sleep_and_back_on(app, bus, mouse):
+    app._on_sleep()
+    assert razer.get_brightness(mouse, "scroll") == 33  # the option is off by default
+    app.settings.set("lights_off_on_sleep", True)
+    app._on_sleep()
+    app._on_sleep()  # screens first, then the Mac itself
+    assert razer.get_brightness(mouse, "scroll") == 0
+    app._restore([mouse])
+    assert razer.get_brightness(mouse, "scroll") == 0  # a check during sleep changes nothing
+    app._on_wake()
+    app._restore([mouse])
+    assert razer.get_brightness(mouse, "scroll") == 33
+
+
+def test_reconnected_device_gets_its_settings_back_once(app, monkeypatch, keyboard):
+    restored = []
+    monkeypatch.setattr(razer_state, "restore_volatile", lambda d: restored.append(d["name"]))
+    assert app._restore([keyboard]) and not app._restore([keyboard])
+    app._restore([])
+    app._restore([keyboard])
+    assert len(restored) == 2
+
+
+def test_profiles_are_in_the_menu(app, mouse):
+    razer_state.save_profile("Game", [mouse])
+    app._build_menu()
+    assert "Game" in app.menu["Profiles"].keys()
 
 
 def test_worker_hands_results_to_the_main_thread(app, monkeypatch):

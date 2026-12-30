@@ -28,10 +28,15 @@ from razer_protocol import REPORT_LEN, calculate_crc, construct_razer_report  # 
 
 logger = logging.getLogger("razer_common")
 
+VERSION = "1.3.0"
 RAZER_VID = 0x1532
 
 # Devices whose lighting and settings were checked on real hardware under macOS.
-VERIFIED_PIDS = {0x00B9, 0x028D}
+# Add a device here, with a link, when a device report says that everything works.
+VERIFIED_PIDS = {
+    0x00B9,  # Basilisk V3 X HyperSpeed: maintainer
+    0x028D,  # BlackWidow V4 Pro: maintainer
+}
 
 RAZER_STATUS_NEW = protocol.STATUS_NEW
 RAZER_STATUS_BUSY = protocol.STATUS_BUSY
@@ -53,6 +58,7 @@ SEND_ATTEMPTS = 3
 RESPONSE_POLLS = 10       # some receivers need up to 400 ms to answer
 POLL_DELAY = 0.05         # seconds
 RETRY_DELAY = 0.2         # seconds
+SILENT_DELAY = 0.01       # seconds between reports that get no answer
 
 # Response layout: hidapi prepends the report ID, so every report byte moves by one.
 _STATUS, _CLASS, _COMMAND, _ARGS, _CRC = 1, 7, 8, 9, 89
@@ -301,8 +307,10 @@ def _exchange(dev, report, command_desc):
 
 
 @_on_hid_thread
-def send_reports(device: dict, reports: list, command_desc: str = ""):
+def send_reports(device: dict, reports: list, command_desc: str = "", silent: bool = False):
     """Send reports over one connection. Returns the last response or None.
+
+    `silent` is for commands that some devices never answer; the result is then b"".
 
     The outcome is also kept in the device's `_diag_*` keys so callers can tell
     a permission problem from a device that does not answer.
@@ -320,6 +328,11 @@ def send_reports(device: dict, reports: list, command_desc: str = ""):
             dev = _open(iface["path"])
             opened = True
             for report in reports:
+                if silent:
+                    dev.send_feature_report(b"\x00" + report)
+                    time.sleep(SILENT_DELAY)
+                    response = b""
+                    continue
                 response, status = _exchange(dev, report, command_desc)
                 if response is None:
                     break
@@ -369,8 +382,8 @@ def _arguments(device, report, desc):
     return None if response is None else response[_ARGS:_CRC]
 
 
-def _require(device, reports, desc):
-    if send_reports(device, reports, desc) is None:
+def _require(device, reports, desc, silent=False):
+    if send_reports(device, reports, desc, silent) is None:
         raise RazerError(failure_reason(device))
 
 
@@ -423,12 +436,27 @@ def set_effect(device: dict, zone: str, effect: str, color=(0, 0, 0), color2=(0,
     _require(device, reports, f"set_effect:{zone}:{effect}")
 
 
+def set_key_colors(device: dict, colors: dict):
+    """Light every key on its own. `colors` maps (row, column) to (r, g, b).
+
+    The device forgets this when it loses power; see razer_state.restore_volatile().
+    """
+    frame = _spec(device).get("frame")
+    if frame is None:
+        raise RazerError(f"{device['name']} does not support per-key colors.")
+    _require(device, protocol.frame_reports(frame, colors), "set_key_colors", frame["silent"])
+
+
 def get_effect(device: dict, zone: str):
     """Current effect as a dict of set_effect() arguments, or None if unknown."""
     spec = _spec(device)
     op = next(iter(spec.get("zones", {}).get(zone, {}).get("effects", {}).values()), None)
     if op is None or op[0] not in ("ext", "ext_profile"):
         return None
+    if "frame" in spec:  # per-key mode is only visible in the temporary store
+        args = _arguments(device, protocol.get_effect_report(op, 0), "get_effect")
+        if args and protocol.parse_effect(args) == {"effect": "custom"}:
+            return {"effect": "custom"}
     args = _arguments(device, protocol.get_effect_report(op, _profile(device, op)), "get_effect")
     state = protocol.parse_effect(args) if args else None
     if state and "direction" in state:
@@ -475,6 +503,7 @@ def read_state(device: dict, zone: str) -> dict:
         "battery": battery if battery >= 0 else None,
         "charging": battery >= 0 and get_charging_status(device),
         "dpi": get_dpi(device),
+        "stages": get_dpi_stages(device),
         "poll_rate": get_poll_rate(device),
         "brightness": get_brightness(device, zone),
         "effect": get_effect(device, zone),
@@ -503,6 +532,27 @@ def set_dpi(device: dict, x: int, y: int = None):
     if not (100 <= x <= dpi["max"] and 100 <= y <= dpi["max"]):
         raise RazerError(f"DPI must be between 100 and {dpi['max']}.")
     _require(device, [protocol.set_dpi_report(dpi["tid"], x, y)], "set_dpi")
+
+
+def get_dpi_stages(device: dict):
+    """(active stage counted from 1, [(x, y), ...]), or None."""
+    tid = _spec(device).get("stages")
+    if tid is None:
+        return None
+    args = _arguments(device, protocol.get_dpi_stages_report(tid), "get_dpi_stages")
+    return None if args is None else protocol.parse_dpi_stages(args)
+
+
+def set_dpi_stages(device: dict, active: int, stages: list):
+    """Values the DPI buttons of the mouse switch between: 1 to 5 (x, y) pairs."""
+    tid = _spec(device).get("stages")
+    if tid is None:
+        raise RazerError(f"{device['name']} has no DPI stages.")
+    highest = _spec(device)["dpi"]["max"]
+    if not 1 <= active <= len(stages) <= protocol.MAX_DPI_STAGES \
+            or not all(100 <= v <= highest for stage in stages for v in stage):
+        raise RazerError(f"Enter 1 to {protocol.MAX_DPI_STAGES} DPI stages between 100 and {highest}.")
+    _require(device, [protocol.set_dpi_stages_report(tid, active, stages)], "set_dpi_stages")
 
 
 def get_poll_rate(device: dict):

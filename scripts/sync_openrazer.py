@@ -178,6 +178,18 @@ def led_in(args, default):
     return LEDS[default] if default and "led_id" in args else None
 
 
+def frame_op(driver, pid, dims):
+    """How to send per-key colors, or None."""
+    text = driver.resolve("razer_attr_write_matrix_custom_frame", pid)
+    show = driver.resolve("razer_attr_write_matrix_effect_custom", pid)
+    m = re.search(r"razer_chroma_(extended|standard)_matrix_set_custom_frame\(", text or "")
+    if not (m and show and dims and dims[1] <= 25 and dims[0] * dims[1] > 1 and tid_after(show) is not None):
+        return None
+    return {"family": m.group(1)[:3].replace("sta", "std"), "tid": tid_after(text, m.start()),
+            "show_tid": tid_after(show), "rows": dims[0], "cols": dims[1],
+            "silent": "want_response = false" in text}
+
+
 def effect_op(text, builder_suffix, default_led):
     """-> [family, transaction id, led id] or None"""
     if text is None or UNSAFE.search(text):
@@ -376,6 +388,14 @@ def build(root):
                                   "store": 1 if m.group(1) == "VARSTORE" else 0}
                     if "AVAILABLE_DPI" in cls:
                         dev["dpi"]["values"] = list(cls["AVAILABLE_DPI"])
+            if "set_dpi_stages" in methods and "dpi" in dev:
+                text = driver.resolve("razer_attr_write_dpi_stages", pid)
+                if text and tid_after(text) is not None and not UNSAFE.search(text):
+                    dev["stages"] = tid_after(text)
+            if kind == "keyboard" and "set_key_row" in methods:
+                frame = frame_op(driver, pid, cls.get("MATRIX_DIMS"))
+                if frame:
+                    dev["frame"] = frame
             devices[pid] = dev
     return dict(sorted(devices.items()))
 
@@ -411,7 +431,9 @@ def main():
           f"{sum('zones' in d for d in devices.values())} with lighting, "
           f"{sum('battery' in d for d in devices.values())} with battery, "
           f"{sum('dpi' in d for d in devices.values())} with DPI, "
-          f"{sum('poll' in d for d in devices.values())} with polling rate")
+          f"{sum('poll' in d for d in devices.values())} with polling rate, "
+          f"{sum('stages' in d for d in devices.values())} with DPI stages, "
+          f"{sum('frame' in d for d in devices.values())} with per-key colors")
 
 
 if __name__ == "__main__":

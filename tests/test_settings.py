@@ -22,7 +22,8 @@ def test_unusable_file_falls_back_to_defaults(content):
 
 
 def test_invalid_values_are_dropped_one_by_one():
-    write({"poll_interval": 0, "low_battery_notify": 1, "display_mode": "x", "low_battery_threshold": 15, "zzz": 1})
+    write({"poll_interval": 0, "low_battery_notify": 1, "display_mode": "x",
+           "lights_off_on_sleep": 1, "low_battery_threshold": 15, "zzz": 1})
     assert Settings()._data == {**DEFAULTS, "low_battery_threshold": 15}
 
 

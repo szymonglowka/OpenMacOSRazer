@@ -18,10 +18,13 @@ from logging.handlers import RotatingFileHandler
 import rumps
 
 import razer_common as razer
+import razer_history
+import razer_state
 from main import SHOW_SETTINGS
 from settings import Settings
 
 TICK = 30                    # seconds between checks whether an update is due
+SLEEP_TIMEOUT = 5            # seconds to switch lights off before the Mac sleeps
 WAKE_DELAY = 2.0             # seconds for USB to come back after sleep
 MAX_BACKOFF = 300            # seconds between attempts while reads keep failing
 FAILURES_BEFORE_WARNING = 3
@@ -48,7 +51,7 @@ def setup_logging():
     os.makedirs(os.path.dirname(LOG_PATH), exist_ok=True)
     handler = RotatingFileHandler(LOG_PATH, maxBytes=1024 * 1024, backupCount=2)
     handler.setFormatter(logging.Formatter("%(asctime)s [%(levelname)s] %(message)s"))
-    for name in ("razer_battery_tray", "razer_common"):
+    for name in ("razer_battery_tray", "razer_common", "razer_state"):
         target = logging.getLogger(name)
         target.setLevel(logging.INFO)
         target.addHandler(handler)
@@ -64,12 +67,13 @@ class Reading:
     problem: str = ""
     open_failed: bool = False
     read_at: float = 0.0
+    time_left: str = ""
 
 
-def collect_readings() -> list:
+def collect_readings(devices=None) -> list:
     """Read every connected battery device. Slow; call it off the main thread."""
     readings = []
-    for device in razer.scan_razer_devices():
+    for device in razer.scan_razer_devices() if devices is None else devices:
         if not razer.has_battery(device):
             continue
         path = device["interfaces"][0]["path"] if device["interfaces"] else None
@@ -81,6 +85,8 @@ def collect_readings() -> list:
         else:
             reading.level, reading.read_at = level, time.time()
             reading.charging = razer.get_charging_status(device)
+            razer_history.record(device["pid"], level, reading.charging)
+            reading.time_left = razer_history.describe(razer_history.seconds_left(razer_history.load(device["pid"])))
         readings.append(reading)
     return readings
 
@@ -167,25 +173,14 @@ def set_launch_at_login(enabled: bool):
                        "RunAtLoad": True}, f)
 
 
-def _observe_wake(callback):
-    """Call `callback` after the Mac wakes up. Keep the returned observer alive."""
-    try:
-        import objc
-        from AppKit import NSWorkspace
-        from Foundation import NSObject
-
-        class RazerWakeObserver(NSObject):
-            def handleWake_(self, _):
-                callback()
-
-        observer = RazerWakeObserver.alloc().init()
-        NSWorkspace.sharedWorkspace().notificationCenter().addObserver_selector_name_object_(
-            observer, objc.selector(observer.handleWake_, signature=b"v@:@"),
-            "NSWorkspaceDidWakeNotification", None)
-        return observer
-    except Exception as e:
-        logger.warning("Could not register wake observer: %s", e)
-        return None
+def _observe_power(on_sleep, on_wake) -> list:
+    """Watch the Mac and its screens go to sleep and wake up."""
+    from AppKit import NSWorkspace
+    center = NSWorkspace.sharedWorkspace().notificationCenter()
+    events = {"NSWorkspaceWillSleepNotification": on_sleep, "NSWorkspaceScreensDidSleepNotification": on_sleep,
+              "NSWorkspaceDidWakeNotification": on_wake, "NSWorkspaceScreensDidWakeNotification": on_wake}
+    return [center.addObserverForName_object_queue_usingBlock_(name, None, None, lambda _, f=func: f())
+            for name, func in events.items()]
 
 
 class RazerBatteryApp(rumps.App):
@@ -200,9 +195,12 @@ class RazerBatteryApp(rumps.App):
         self._busy = threading.Lock()
         self._icons = _icon_dir()
         self._settings_process = None
+        self._restored = set()       # connected devices that already got their volatile settings
+        self._asleep = False
+        self._profiles = []
         self._build_menu()
         self._render()
-        self._wake_observer = _observe_wake(self._on_wake)
+        self._power_observers = _observe_power(self._on_sleep, self._on_wake)
         self.update()
 
     # --- Menu ---
@@ -217,6 +215,12 @@ class RazerBatteryApp(rumps.App):
             items.append(rumps.MenuItem("Allow Input Monitoring…", callback=self._open_permissions))
         items += [None, rumps.MenuItem("Refresh Now", callback=self.update)]
         items.append(rumps.MenuItem("Lighting and Device Settings…", callback=self._open_settings))
+        self._profiles = razer_state.profile_names()
+        if self._profiles:
+            profiles = rumps.MenuItem("Profiles")
+            for name in self._profiles:
+                profiles.add(rumps.MenuItem(name, callback=lambda _, n=name: self._apply_profile(n)))
+            items.append(profiles)
         items += [None, self._settings_menu(),
                   rumps.MenuItem("Show Log in Finder", callback=self._open_log), None,
                   rumps.MenuItem("Quit", callback=rumps.quit_application)]
@@ -230,7 +234,9 @@ class RazerBatteryApp(rumps.App):
         text = f"{reading.name}: {reading.level}%"
         if reading.problem:
             return text + " (asleep)"
-        return text + (" (charging)" if reading.charging else "")
+        if reading.charging:
+            return text + " (charging)"
+        return text + (f", {reading.time_left}" if reading.time_left else "")
 
     def _settings_menu(self):
         menu = rumps.MenuItem("Settings")
@@ -245,6 +251,9 @@ class RazerBatteryApp(rumps.App):
                 item.state = int(value == current)
                 submenu.add(item)
             menu.add(submenu)
+        lights = rumps.MenuItem("Turn Lights Off During Sleep", callback=self._toggle_lights)
+        lights.state = int(self.settings.get("lights_off_on_sleep"))
+        menu.add(lights)
         launch = rumps.MenuItem("Launch at Login", callback=self._toggle_launch)
         launch.state = int(os.path.exists(LAUNCH_AGENT_PATH))
         menu.add(launch)
@@ -274,6 +283,19 @@ class RazerBatteryApp(rumps.App):
             logger.error("Could not change launch at login: %s", e)
         self._build_menu()
 
+    def _toggle_lights(self, sender):
+        self.settings.set("lights_off_on_sleep", not sender.state)
+        self._build_menu()
+
+    def _apply_profile(self, name):
+        def work():
+            try:
+                razer_state.apply_profile(name, razer.scan_razer_devices())
+            except razer.RazerError as e:
+                logger.warning("Profile %s: %s", name, e)
+                call_on_main(notify, "Profile not fully applied", name, str(e))
+        threading.Thread(target=work, daemon=True).start()
+
     def _open_permissions(self, _=None):
         subprocess.run(["open", INPUT_MONITORING_URL], check=False, timeout=5)
 
@@ -294,9 +316,34 @@ class RazerBatteryApp(rumps.App):
         self.last_attempt = time.time()
         threading.Thread(target=self._collect, daemon=True).start()
 
+    def _restore(self, devices) -> bool:
+        """Give newly connected devices their settings back. -> True if there were any"""
+        present = {(d["pid"], d["interfaces"][0]["path"]): d for d in devices if d["interfaces"]}
+        new = present.keys() - self._restored
+        self._restored = set(present)
+        for key in new:
+            razer_state.restore_volatile(present[key])
+        if not self._asleep:
+            razer_state.lights_on(devices)
+        return bool(new)
+
+    def _check_connections(self):
+        """Between battery checks, only look for devices that were just connected."""
+        try:
+            changed = self._restore(razer.scan_razer_devices())
+        except Exception:
+            logger.exception("Device check failed")
+            changed = False
+        finally:
+            self._busy.release()
+        if changed:
+            call_on_main(self.update)
+
     def _collect(self):
         try:
-            readings = collect_readings()
+            devices = razer.scan_razer_devices()
+            self._restore(devices)
+            readings = collect_readings(devices)
         except Exception:
             logger.exception("Battery update failed")
             readings = []
@@ -369,8 +416,23 @@ class RazerBatteryApp(rumps.App):
         # one second of slack, or timer jitter would skip every other tick
         if time.time() - self.last_attempt >= self._delay() - 1:
             self.update()
+        elif self._busy.acquire(blocking=False):
+            threading.Thread(target=self._check_connections, daemon=True).start()
+        if razer_state.profile_names() != self._profiles:  # changed in the settings window
+            self._build_menu()
+
+    def _on_sleep(self):
+        """macOS waits for this to return before it sleeps, so it must not hang."""
+        if not self.settings.get("lights_off_on_sleep") or self._asleep:
+            return
+        self._asleep = True
+        thread = threading.Thread(target=lambda: razer_state.lights_off(razer.scan_razer_devices()), daemon=True)
+        thread.start()
+        thread.join(SLEEP_TIMEOUT)
 
     def _on_wake(self):
+        self._asleep = False
+        self._restored.clear()
         timer = threading.Timer(WAKE_DELAY, self.update)
         timer.daemon = True
         timer.start()

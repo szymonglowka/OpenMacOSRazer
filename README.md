@@ -5,7 +5,7 @@
 # Open Razer macOS
 
 **Your Razer gear on a Mac, without Razer Synapse.**<br>
-Battery level in the menu bar, plus lighting, DPI and polling rate in one small window.
+Battery level in the menu bar, plus lighting, DPI, profiles and key remapping in one small window.
 
 [![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 [![CI](https://github.com/szymonglowka/OpenMacOSRazer/actions/workflows/ci.yml/badge.svg)](https://github.com/szymonglowka/OpenMacOSRazer/actions/workflows/ci.yml)
@@ -15,7 +15,7 @@ Battery level in the menu bar, plus lighting, DPI and polling rate in one small 
 
 [Get started](#get-started) · [Battery app](#battery-in-the-menu-bar) · [Device settings](#lighting-and-device-settings) · [Supported devices](#supported-devices) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
 
-<img src="docs/settings-window.png" width="460" alt="Settings window showing effect, color, brightness, DPI and polling rate of a Basilisk V3 X HyperSpeed">
+<img src="docs/settings-window.png" width="460" alt="Settings window of a Basilisk V3 X HyperSpeed with sample battery history, lighting, DPI steps and polling rate">
 
 </div>
 
@@ -70,7 +70,8 @@ You do not need to remove Razer's drivers.
 ./scripts/build-release.sh
 ```
 
-The app is in the `dist` folder.
+The app is in the `dist` folder. With a paid Apple Developer account you can also sign and notarize it; the script
+explains the two settings it needs.
 
 </details>
 
@@ -104,6 +105,9 @@ and the menu lists them all.
 **When it checks.** Every 5 minutes, every 30 seconds while no device is connected, and right after your Mac wakes up.
 A sleeping mouse keeps its last known level for an hour.
 
+**Time left.** After the battery has dropped by at least 3% over 2 hours or more, the menu also shows roughly how long it
+will last. The settings window shows a chart of the last two weeks. The history stays on your Mac.
+
 **What you can change.** Everything is in the app's menu, under **Settings**:
 
 | Setting | Default | Options |
@@ -111,6 +115,7 @@ A sleeping mouse keeps its last known level for an hour.
 | Check every | 5 minutes | 1, 5, 10 or 15 minutes |
 | Low battery alert | 20% | Off, 10%, 15% or 20% |
 | Menu bar display | Icon + percentage | Icon + percentage, percentage only, icon only |
+| Turn lights off during sleep | Off | On, off |
 | Launch at login | Off | On, off |
 
 ## Lighting and device settings
@@ -119,13 +124,20 @@ Choose **Lighting and Device Settings…** in the menu bar app, or run `python3 
 
 - **Effects:** static, breathing (one color, two colors or random), spectrum, wave, reactive, or off
 - **Brightness** for each lighting zone
-- **DPI** and **polling rate**
+- **Per-key colors** on 98 keyboards and laptops: pick a color and paint over the keys
+- **DPI**, the steps that the DPI buttons switch between, and **polling rate**
+- **Key remapping**, for example Caps Lock to Escape. macOS does the remapping, only for that keyboard
+- **Profiles:** save the settings of all connected devices under a name, then switch from the window or the menu bar
 - **Battery level** and firmware version
+
+Per-key colors and key remapping are lost when a keyboard is unplugged or the Mac restarts. The menu bar app applies them
+again within about 30 seconds, so keep it running. Profiles do not include key remapping.
 
 ## Supported devices
 
 The app knows **284 Razer devices** from [OpenRazer](https://github.com/openrazer/openrazer) hardware definitions:
-243 with lighting, 86 with battery, 109 with DPI and 125 with polling rate.
+243 with lighting, 86 with battery, 109 with DPI, 125 with polling rate and 98 with
+per-key colors.
 
 | Category | Examples |
 |---|---|
@@ -139,7 +151,7 @@ The app knows **284 Razer devices** from [OpenRazer](https://github.com/openraze
 > [!NOTE]
 > Tested on real hardware so far: **Basilisk V3 X HyperSpeed** and **BlackWidow V4 Pro**. The other devices use
 > OpenRazer's definitions and should work, but nobody has confirmed them here yet. If you own one,
-> [tell us how it went](https://github.com/szymonglowka/OpenMacOSRazer/issues/new/choose).
+> click **Tell us how it works** in the settings window. It opens a filled-in GitHub form that you can check before sending.
 
 ## Troubleshooting
 
@@ -182,8 +194,7 @@ python3 scripts/sync_openrazer.py path/to/openrazer
 ## Roadmap
 
 - Notarized app that opens without a warning
-- Per-key lighting on keyboards
-- Key remapping and macros
+- Mouse button mapping and macros ([design](docs/MACROS.md))
 
 The full list, with audit results, is in [docs/AUDIT.md](docs/AUDIT.md). Past changes are in [changes.md](changes.md).
 
