@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 261" role="img">
+<title>F1 to F12 show the battery of the mouse</title>
+<style>
+text { font-family: -apple-system, "SF Pro Text", "Segoe UI", Helvetica, Arial, sans-serif; text-anchor: middle; }
+g text { fill: currentColor; font-weight: 600; }
+.cap { fill: #1c1c1c; }
+.glow { fill: currentColor; fill-opacity: .2; stroke: currentColor; stroke-opacity: .55; stroke-width: 1.5; }
+.caption { fill: #f2f2f0; font-size: 25px; font-weight: 600; }
+.k0 { color: #7d7d87; }
+.k1 { color: #b8ff3d; animation: k1 9s step-end infinite; }
+@keyframes k1 {0.00%{color:#b8ff3d}55.56%{color:#ff6e00}77.78%{color:#ff0000}}
+.k2 { color: #b8ff3d; animation: k2 9s step-end infinite; }
+@keyframes k2 {0.00%{color:#b8ff3d}55.56%{color:#ff6e00}77.78%{color:#000000}}
+.k3 { color: #b8ff3d; animation: k3 9s step-end infinite; }
+@keyframes k3 {0.00%{color:#b8ff3d}55.56%{color:#ff6e00}66.67%{color:#000000}}
+.k4 { color: #b8ff3d; animation: k4 9s step-end infinite; }
+@keyframes k4 {0.00%{color:#b8ff3d}55.56%{color:#000000}}
+.k5 { color: #b8ff3d; animation: k5 9s step-end infinite; }
+@keyframes k5 {0.00%{color:#b8ff3d}44.44%{color:#000000}}
+.k6 { color: #000000; animation: k6 9s step-end infinite; }
+@keyframes k6 {0.00%{color:#b8ff3d}33.33%{color:#000000}}
+.k7 { color: #000000; animation: k7 9s step-end infinite; }
+@keyframes k7 {0.00%{color:#b8ff3d}22.22%{color:#000000}}
+.k8 { color: #000000; animation: k8 9s step-end infinite; }
+@keyframes k8 {0.00%{color:#b8ff3d}11.11%{color:#000000}}
+.c0 { opacity: 0; animation: c0 9s step-end infinite; }
+@keyframes c0 {0.00%{opacity:1}11.11%{opacity:0}}
+.c1 { opacity: 0; animation: c1 9s step-end infinite; }
+@keyframes c1 {0.00%{opacity:0}11.11%{opacity:1}22.22%{opacity:0}}
+.c2 { opacity: 0; animation: c2 9s step-end infinite; }
+@keyframes c2 {0.00%{opacity:0}22.22%{opacity:1}33.33%{opacity:0}}
+.c3 { opacity: 1; animation: c3 9s step-end infinite; }
+@keyframes c3 {0.00%{opacity:0}33.33%{opacity:1}44.44%{opacity:0}}
+.c4 { opacity: 0; animation: c4 9s step-end infinite; }
+@keyframes c4 {0.00%{opacity:0}44.44%{opacity:1}55.56%{opacity:0}}
+.c5 { opacity: 0; animation: c5 9s step-end infinite; }
+@keyframes c5 {0.00%{opacity:0}55.56%{opacity:1}66.67%{opacity:0}}
+.c6 { opacity: 0; animation: c6 9s step-end infinite; }
+@keyframes c6 {0.00%{opacity:0}66.67%{opacity:1}77.78%{opacity:0}}
+.c7 { opacity: 0; animation: c7 9s step-end infinite; }
+@keyframes c7 {0.00%{opacity:0}77.78%{opacity:1}88.89%{opacity:0}}
+.c8 { opacity: 0; animation: c8 9s step-end infinite; }
+@keyframes c8 {0.00%{opacity:0}88.89%{opacity:1}}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; } }
+</style>
+<rect width="100%" height="100%" rx="20" fill="#080808"/>
+<g class="k0"><rect class="cap" x="30" y="88" width="40" height="40" rx="7"/><rect class="glow" x="30" y="88" width="40" height="40" rx="7"/><text x="50" y="111.96" font-size="11">Esc</text></g>
+<g class="k1"><rect class="cap" x="118" y="88" width="40" height="40" rx="7"/><rect class="glow" x="118" y="88" width="40" height="40" rx="7"/><text x="138" y="111.96" font-size="11">F1</text></g>
+<g class="k2"><rect class="cap" x="162" y="88" width="40" height="40" rx="7"/><rect class="glow" x="162" y="88" width="40" height="40" rx="7"/><text x="182" y="111.96" font-size="11">F2</text></g>
+<g class="k3"><rect class="cap" x="206" y="88" width="40" height="40" rx="7"/><rect class="glow" x="206" y="88" width="40" height="40" rx="7"/><text x="226" y="111.96" font-size="11">F3</text></g>
+<g class="k3"><rect class="cap" x="250" y="88" width="40" height="40" rx="7"/><rect class="glow" x="250" y="88" width="40" height="40" rx="7"/><text x="270" y="111.96" font-size="11">F4</text></g>
+<g class="k4"><rect class="cap" x="316" y="88" width="40" height="40" rx="7"/><rect class="glow" x="316" y="88" width="40" height="40" rx="7"/><text x="336" y="111.96" font-size="11">F5</text></g>
+<g class="k5"><rect class="cap" x="360" y="88" width="40" height="40" rx="7"/><rect class="glow" x="360" y="88" width="40" height="40" rx="7"/><text x="380" y="111.96" font-size="11">F6</text></g>
+<g class="k5"><rect class="cap" x="404" y="88" width="40" height="40" rx="7"/><rect class="glow" x="404" y="88" width="40" height="40" rx="7"/><text x="424" y="111.96" font-size="11">F7</text></g>
+<g class="k6"><rect class="cap" x="448" y="88" width="40" height="40" rx="7"/><rect class="glow" x="448" y="88" width="40" height="40" rx="7"/><text x="468" y="111.96" font-size="11">F8</text></g>
+<g class="k7"><rect class="cap" x="514" y="88" width="40" height="40" rx="7"/><rect class="glow" x="514" y="88" width="40" height="40" rx="7"/><text x="534" y="111.96" font-size="11">F9</text></g>
+<g class="k7"><rect class="cap" x="558" y="88" width="40" height="40" rx="7"/><rect class="glow" x="558" y="88" width="40" height="40" rx="7"/><text x="578" y="111.96" font-size="11">F10</text></g>
+<g class="k8"><rect class="cap" x="602" y="88" width="40" height="40" rx="7"/><rect class="glow" x="602" y="88" width="40" height="40" rx="7"/><text x="622" y="111.96" font-size="11">F11</text></g>
+<g class="k8"><rect class="cap" x="646" y="88" width="40" height="40" rx="7"/><rect class="glow" x="646" y="88" width="40" height="40" rx="7"/><text x="666" y="111.96" font-size="11">F12</text></g>
+<g class="k0"><rect class="cap" x="30" y="143" width="40" height="40" rx="7"/><rect class="glow" x="30" y="143" width="40" height="40" rx="7"/><text x="50" y="168.4" font-size="15">`</text></g>
+<g class="k0"><rect class="cap" x="74" y="143" width="40" height="40" rx="7"/><rect class="glow" x="74" y="143" width="40" height="40" rx="7"/><text x="94" y="168.4" font-size="15">1</text></g>
+<g class="k0"><rect class="cap" x="118" y="143" width="40" height="40" rx="7"/><rect class="glow" x="118" y="143" width="40" height="40" rx="7"/><text x="138" y="168.4" font-size="15">2</text></g>
+<g class="k0"><rect class="cap" x="162" y="143" width="40" height="40" rx="7"/><rect class="glow" x="162" y="143" width="40" height="40" rx="7"/><text x="182" y="168.4" font-size="15">3</text></g>
+<g class="k0"><rect class="cap" x="206" y="143" width="40" height="40" rx="7"/><rect class="glow" x="206" y="143" width="40" height="40" rx="7"/><text x="226" y="168.4" font-size="15">4</text></g>
+<g class="k0"><rect class="cap" x="250" y="143" width="40" height="40" rx="7"/><rect class="glow" x="250" y="143" width="40" height="40" rx="7"/><text x="270" y="168.4" font-size="15">5</text></g>
+<g class="k0"><rect class="cap" x="294" y="143" width="40" height="40" rx="7"/><rect class="glow" x="294" y="143" width="40" height="40" rx="7"/><text x="314" y="168.4" font-size="15">6</text></g>
+<g class="k0"><rect class="cap" x="338" y="143" width="40" height="40" rx="7"/><rect class="glow" x="338" y="143" width="40" height="40" rx="7"/><text x="358" y="168.4" font-size="15">7</text></g>
+<g class="k0"><rect class="cap" x="382" y="143" width="40" height="40" rx="7"/><rect class="glow" x="382" y="143" width="40" height="40" rx="7"/><text x="402" y="168.4" font-size="15">8</text></g>
+<g class="k0"><rect class="cap" x="426" y="143" width="40" height="40" rx="7"/><rect class="glow" x="426" y="143" width="40" height="40" rx="7"/><text x="446" y="168.4" font-size="15">9</text></g>
+<g class="k0"><rect class="cap" x="470" y="143" width="40" height="40" rx="7"/><rect class="glow" x="470" y="143" width="40" height="40" rx="7"/><text x="490" y="168.4" font-size="15">0</text></g>
+<g class="k0"><rect class="cap" x="514" y="143" width="40" height="40" rx="7"/><rect class="glow" x="514" y="143" width="40" height="40" rx="7"/><text x="534" y="168.4" font-size="15">-</text></g>
+<g class="k0"><rect class="cap" x="558" y="143" width="40" height="40" rx="7"/><rect class="glow" x="558" y="143" width="40" height="40" rx="7"/><text x="578" y="168.4" font-size="15">=</text></g>
+<g class="k0"><rect class="cap" x="602" y="143" width="84" height="40" rx="7"/><rect class="glow" x="602" y="143" width="84" height="40" rx="7"/><text x="644" y="168.4" font-size="15">⌫</text></g>
+<g class="k0"><rect class="cap" x="30" y="187" width="62" height="40" rx="7"/><rect class="glow" x="30" y="187" width="62" height="40" rx="7"/><text x="61" y="210.96" font-size="11">Tab</text></g>
+<g class="k0"><rect class="cap" x="96" y="187" width="40" height="40" rx="7"/><rect class="glow" x="96" y="187" width="40" height="40" rx="7"/><text x="116" y="212.4" font-size="15">Q</text></g>
+<g class="k0"><rect class="cap" x="140" y="187" width="40" height="40" rx="7"/><rect class="glow" x="140" y="187" width="40" height="40" rx="7"/><text x="160" y="212.4" font-size="15">W</text></g>
+<g class="k0"><rect class="cap" x="184" y="187" width="40" height="40" rx="7"/><rect class="glow" x="184" y="187" width="40" height="40" rx="7"/><text x="204" y="212.4" font-size="15">E</text></g>
+<g class="k0"><rect class="cap" x="228" y="187" width="40" height="40" rx="7"/><rect class="glow" x="228" y="187" width="40" height="40" rx="7"/><text x="248" y="212.4" font-size="15">R</text></g>
+<g class="k0"><rect class="cap" x="272" y="187" width="40" height="40" rx="7"/><rect class="glow" x="272" y="187" width="40" height="40" rx="7"/><text x="292" y="212.4" font-size="15">T</text></g>
+<g class="k0"><rect class="cap" x="316" y="187" width="40" height="40" rx="7"/><rect class="glow" x="316" y="187" width="40" height="40" rx="7"/><text x="336" y="212.4" font-size="15">Y</text></g>
+<g class="k0"><rect class="cap" x="360" y="187" width="40" height="40" rx="7"/><rect class="glow" x="360" y="187" width="40" height="40" rx="7"/><text x="380" y="212.4" font-size="15">U</text></g>
+<g class="k0"><rect class="cap" x="404" y="187" width="40" height="40" rx="7"/><rect class="glow" x="404" y="187" width="40" height="40" rx="7"/><text x="424" y="212.4" font-size="15">I</text></g>
+<g class="k0"><rect class="cap" x="448" y="187" width="40" height="40" rx="7"/><rect class="glow" x="448" y="187" width="40" height="40" rx="7"/><text x="468" y="212.4" font-size="15">O</text></g>
+<g class="k0"><rect class="cap" x="492" y="187" width="40" height="40" rx="7"/><rect class="glow" x="492" y="187" width="40" height="40" rx="7"/><text x="512" y="212.4" font-size="15">P</text></g>
+<g class="k0"><rect class="cap" x="536" y="187" width="40" height="40" rx="7"/><rect class="glow" x="536" y="187" width="40" height="40" rx="7"/><text x="556" y="212.4" font-size="15">[</text></g>
+<g class="k0"><rect class="cap" x="580" y="187" width="40" height="40" rx="7"/><rect class="glow" x="580" y="187" width="40" height="40" rx="7"/><text x="600" y="212.4" font-size="15">]</text></g>
+<g class="k0"><rect class="cap" x="624" y="187" width="62" height="40" rx="7"/><rect class="glow" x="624" y="187" width="62" height="40" rx="7"/><text x="655" y="212.4" font-size="15">\</text></g>
+<text class="caption c0" x="360" y="52">Mouse battery: 100%</text>
+<text class="caption c1" x="360" y="52">Mouse battery: 85%</text>
+<text class="caption c2" x="360" y="52">Mouse battery: 70%</text>
+<text class="caption c3" x="360" y="52">Mouse battery: 55%</text>
+<text class="caption c4" x="360" y="52">Mouse battery: 40%</text>
+<text class="caption c5" x="360" y="52">Mouse battery: 30%</text>
+<text class="caption c6" x="360" y="52">Mouse battery: 20%</text>
+<text class="caption c7" x="360" y="52">Mouse battery: 10%</text>
+<text class="caption c8" x="360" y="52">Mouse battery: 5%</text>
+</svg>
