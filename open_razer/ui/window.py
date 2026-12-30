@@ -2,24 +2,25 @@
 
 import html
 import logging
+import os
 import platform
 from urllib.parse import urlencode
 
 from PyQt6.QtCore import QEvent, QSettings, Qt, QTimer
 from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
-    QButtonGroup, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
-    QSlider, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
+    QButtonGroup, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox,
+    QPushButton, QSlider, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from open_razer import VERSION, onboard
+from open_razer import VERSION, actions, backup, onboard
 from open_razer import hardware as razer
 from open_razer import history as razer_history
 from open_razer import state as razer_state
-from open_razer.settings import IDLE_CHOICES, Settings
+from open_razer.settings import IDLE_CHOICES, KEY_BATTERY_CHOICES, Settings
 from open_razer.ui import theme
 from open_razer.ui.assign import AssignPanel
-from open_razer.ui.dialogs import KeyColorsDialog, RemapDialog
+from open_razer.ui.dialogs import AppProfilesDialog, KeyColorsDialog, RemapDialog
 from open_razer.ui.drawings import drawing_for
 from open_razer.ui.widgets import BatteryChart, Choice, ColorButton, DeviceBar, DeviceWorker, Rows, Switch, card, label
 
@@ -83,6 +84,9 @@ class MainWindow(QMainWindow):
     def _show_settings(self):
         self.idle_combo.setCurrentIndex(max(0, self.idle_combo.findData(self.settings.get("lights_off_idle"))))
         self.sleep_switch.setChecked(self.settings.get("lights_off_on_sleep"))
+        self.key_battery_combo.setCurrentIndex(self.key_battery_combo.findData(self.settings.get("key_battery")))
+        self.dpi_switch.setChecked(self.settings.get("dpi_popup"))
+        self.update_switch.setChecked(self.settings.get("check_updates"))
 
     def _restyle(self):
         self.setStyleSheet(theme.style_sheet(theme.current()))
@@ -184,7 +188,30 @@ class MainWindow(QMainWindow):
         return page, picture, side
 
     def _build_buttons(self):
-        page, self.buttons_picture, side = self._page(290)
+        page, picture, side = self._page(290)
+        self.layer_bar = QWidget()
+        bar = QHBoxLayout(self.layer_bar)
+        bar.setContentsMargins(0, 0, 0, 0)
+        bar.addStretch()
+        layers = QButtonGroup(self)
+        self.layer_buttons = {}
+        for shift in (0, onboard.SHIFT):
+            button = QPushButton("Pressed alone")
+            button.setObjectName("chip")
+            button.setCheckable(True)
+            button.setChecked(not shift)
+            button.clicked.connect(lambda _, s=shift: self._show_layer(s))
+            layers.addButton(button)
+            bar.addWidget(button)
+            self.layer_buttons[shift] = button
+        bar.addStretch()
+        picture.addWidget(self.layer_bar)
+        self.layer_hint = label("No button turns Hypershift on. Give one the mouse action “Hypershift while held”.",
+                                "muted")
+        self.layer_hint.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        picture.addWidget(self.layer_hint)
+        self.buttons_picture = QVBoxLayout()
+        picture.addLayout(self.buttons_picture, 1)
         self.assign = AssignPanel()
         self.assign.save.connect(self._change_buttons)
         self.assign.want_macro.connect(self._load_macro)
@@ -334,6 +361,45 @@ class MainWindow(QMainWindow):
         column.addWidget(self.info)
         column.addWidget(self.chart, 1)
         outer.addWidget(frame)
+
+        row = QHBoxLayout()
+        frame, column = card(margins=24)
+        column.addWidget(label("On this Mac", "heading"))
+        rows = Rows()
+        self.key_battery_combo = Choice()
+        for value, text in KEY_BATTERY_CHOICES.items():
+            self.key_battery_combo.addItem(text, value)
+        self.key_battery_combo.activated.connect(lambda _: self._change_setting(
+            "key_battery", self.key_battery_combo.currentData()))
+        rows.add("Mouse battery on the keyboard", self.key_battery_combo)
+        self.dpi_switch = Switch("Show a new DPI on the screen")
+        self.dpi_switch.clicked.connect(lambda on: self._change_setting("dpi_popup", on))
+        rows.add("Show a new DPI on the screen", self.dpi_switch)
+        self.update_switch = Switch("Look for new versions every day")
+        self.update_switch.setToolTip("Asks GitHub once a day. Otherwise the app never uses the network.")
+        self.update_switch.clicked.connect(lambda on: self._change_setting("check_updates", on))
+        rows.add("Look for new versions every day", self.update_switch)
+        column.addWidget(rows)
+        column.addWidget(label("“Always on the F keys” needs a static color or your own key colors.", "muted",
+                               wrap=True))
+        column.addStretch()
+        row.addWidget(frame, 1)
+
+        frame, column = card(margins=24)
+        column.addWidget(label("Backup", "heading"))
+        column.addWidget(label("One file with your settings, profiles, colors and macros, and with the buttons of the "
+                               "connected devices.", "muted", wrap=True))
+        buttons = QHBoxLayout()
+        self.btn_backup, self.btn_restore = QPushButton("Save backup…"), QPushButton("Restore…")
+        self.btn_backup.clicked.connect(self._save_backup)
+        self.btn_restore.clicked.connect(self._restore_backup)
+        buttons.addWidget(self.btn_backup)
+        buttons.addWidget(self.btn_restore)
+        buttons.addStretch()
+        column.addLayout(buttons)
+        column.addStretch()
+        row.addWidget(frame, 1)
+        outer.addLayout(row)
         outer.addStretch()
         return page
 
@@ -419,8 +485,12 @@ class MainWindow(QMainWindow):
         self.lighting_drawing.interactive = False
         self.assign.setVisible(stored)
         self.remap_box.setVisible(remap)
-        self.functions = {}
+        self.functions, self.shift = {}, 0
+        self.layer_bar.setVisible(stored)
+        self.layer_hint.hide()
+        self.layer_buttons[0].setChecked(True)
         if stored:
+            self.layer_buttons[onboard.SHIFT].setText(onboard.layout(device)["shift_name"])
             self.assign.set_device(device)
             self.buttons_drawing.selected.connect(self._select_button)
         self._load_state()
@@ -442,11 +512,10 @@ class MainWindow(QMainWindow):
         """Read what the buttons do now, a few at a time: a whole keyboard takes seconds,
         and other changes must not wait for it."""
         device = self.get_selected_device()
-        known = onboard.layout(device)
-        if buttons is None:  # the extra keys come first
-            buttons = sorted(set(known["factory"]) - set(known.get("locked", ())),
-                             key=lambda button: button not in known.get("extra", ()))
-        now, later = buttons[:8], buttons[8:]
+        if buttons is None:
+            known = onboard.buttons(device)
+            buttons = known + [button | onboard.SHIFT for button in known]
+        now, later = buttons[:16], buttons[16:]
 
         def loaded(functions, error):
             if device is not self.get_selected_device():
@@ -455,17 +524,31 @@ class MainWindow(QMainWindow):
                 self._set_status(error, True)
                 return
             self.functions.update(functions)
-            self.buttons_drawing.set_functions(device, self.functions)
-            if functions.get(self.assign.button, self.assign.current) != self.assign.current:
-                self._select_button(self.assign.button)
+            self._show_functions()
+            if functions.get(self.assign.button, self.assign.current) != self.assign.current \
+                    or message and self.assign.button in functions:
+                self.assign.show_button(self.assign.button, functions[self.assign.button])
             if later:
                 self._load_buttons(later, message)
             elif message:
                 self._set_status(message)
 
-        self.worker.submit(lambda: {button: onboard.read(device, button) for button in now}, loaded, read=True)
+        self.worker.submit(lambda: onboard.read_many(device, now), loaded, read=True)
+
+    def _show_functions(self):
+        device = self.get_selected_device()
+        self.buttons_drawing.set_functions(device, self.functions, actions.texts(device, self.functions), self.shift)
+        self.layer_hint.setVisible(bool(self.shift) and device["type"] == "mouse" and onboard.hypershift() not in
+                                   [f for b, f in self.functions.items() if not b & onboard.SHIFT])
+
+    def _show_layer(self, shift):
+        self.shift = shift
+        self._show_functions()
+        if self.buttons_drawing.current is not None:
+            self._select_button(self.buttons_drawing.current)
 
     def _select_button(self, button):
+        button |= self.shift
         if button in self.functions:
             self.assign.show_button(button, self.functions[button])
 
@@ -547,10 +630,24 @@ class MainWindow(QMainWindow):
         if state["brightness"] is not None:
             self.brightness.setValue(state["brightness"])
         self._loading = False
-        if state["effect"]:
+        saved = razer_state.saved_effect(device["pid"], self.zone_combo.currentData())
+        if state["effect"] and not (saved and state["effect"].get("effect") == "custom"):  # see current_effect()
             self._restore_effect(state["effect"])
         self._show_info(device, state)
         self._set_status("")
+        self._wait_for_app_profile()
+
+    def _wait_for_app_profile(self, tries=8):
+        """This window has just replaced a game with its own profile: show the normal settings once they are back."""
+        if not razer_state.is_switched() or not tries:
+            return
+
+        def look():
+            if razer_state.is_switched():
+                self._wait_for_app_profile(tries - 1)
+            elif self.isVisible():
+                self._load_state()
+        QTimer.singleShot(500, look)
 
     def _show_info(self, device, state):
         parts = []
@@ -654,6 +751,7 @@ class MainWindow(QMainWindow):
             self.profile_menu.addSeparator()
         self.profile_menu.addAction("Save current settings…", self._save_profile).setEnabled(connected)
         if names:
+            self.profile_menu.addAction("Use profiles in apps…", self._edit_app_profiles)
             delete = self.profile_menu.addMenu("Delete")
             for name in names:
                 delete.addAction(name.replace("&", "&&"), lambda n=name: self._delete_profile(n))
@@ -686,6 +784,62 @@ class MainWindow(QMainWindow):
 
         self._set_status("Saving profile…")
         self.worker.submit(lambda: razer_state.save_profile(name, devices), done)
+
+    def _edit_app_profiles(self):
+        dialog = AppProfilesDialog(self, razer_state.app_rules(), razer_state.profile_names())
+        if dialog.exec():
+            razer_state.set_app_rules(dialog.rules())
+            self._set_status("Saved. Keep the menu bar app running: it switches the profiles.")
+
+    # --- Backup ---
+    def _save_backup(self):
+        path, _ = QFileDialog.getSaveFileName(self, "Save backup", os.path.expanduser("~/Documents/Open Razer.json"),
+                                              "Backup (*.json)")
+        if not path:
+            return
+        devices = self._devices()
+
+        def work():
+            text = backup.create(devices)
+            try:
+                with open(path, "w") as f:
+                    f.write(text)
+            except OSError as e:
+                raise razer.RazerError(f"Cannot save the file: {e.strerror}") from e
+
+        self._set_status("Reading the devices…")
+        self.worker.submit(work, lambda _, error: self._set_status(error or "Backup saved", bool(error)))
+
+    def _restore_backup(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Restore a backup", os.path.expanduser("~/Documents"),
+                                              "Backup (*.json)")
+        if not path:
+            return
+        try:
+            if os.path.getsize(path) > backup.MAX_BYTES:
+                raise razer.RazerError("This file is not a backup of this app.")
+            with open(path) as f:
+                data = backup.parse(f.read())
+        except (OSError, ValueError) as e:
+            self._set_status(f"Cannot read the file: {e}", True)
+            return
+        except razer.RazerError as e:
+            self._set_status(str(e), True)
+            return
+        answer = QMessageBox.question(self, "Restore a backup", "Replace your settings, profiles, colors and macros, "
+                                      "and the buttons of the connected devices, with the ones in this file?")
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        devices = self._devices()
+
+        def done(names, error):
+            self.settings.load()
+            self._show_settings()
+            self.refresh_devices()
+            self._set_status(error or f"Restored: settings{''.join(', ' + name for name in names)}", bool(error))
+
+        self._set_status("Restoring…")
+        self.worker.submit(lambda: backup.restore(data, devices), done)
 
     def _delete_profile(self, name):
         answer = QMessageBox.question(self, "Delete profile", f"Delete the profile “{name}”?")

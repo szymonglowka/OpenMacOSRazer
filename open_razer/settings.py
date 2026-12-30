@@ -19,9 +19,14 @@ DEFAULTS = {
     "lights_off_on_sleep": False,
     "lights_off_idle": 10,           # minutes without mouse or keyboard input, 0 = never
     "display_mode": "icon_percent",  # icon_percent | percent_only | icon_only
+    "key_battery": "off",            # battery of the mouse on the keyboard: off | low | always
+    "dpi_popup": True,
+    "check_updates": False,          # the only setting that makes the app use the network
 }
 
 IDLE_CHOICES = {0: "Never", 1: "1 minute", 5: "5 minutes", 10: "10 minutes", 30: "30 minutes"}
+
+KEY_BATTERY_CHOICES = {"off": "Off", "low": "Blink red when low", "always": "Always on the F keys"}
 
 SETTING_TYPES = {
     "poll_interval": int,
@@ -30,9 +35,12 @@ SETTING_TYPES = {
     "lights_off_on_sleep": bool,
     "lights_off_idle": int,
     "display_mode": str,
+    "key_battery": str,
+    "dpi_popup": bool,
+    "check_updates": bool,
 }
 
-VALID_DISPLAY_MODES = {"icon_percent", "percent_only", "icon_only"}
+VALID = {"display_mode": {"icon_percent", "percent_only", "icon_only"}, "key_battery": set(KEY_BATTERY_CHOICES)}
 RANGES = {"lights_off_idle": (0, 240), "poll_interval": (60, 3600), "low_battery_threshold": (1, 100)}
 
 
@@ -41,8 +49,8 @@ def _check(key, value):
     expected = SETTING_TYPES[key]
     if type(value) is not expected:  # bool is an int, so isinstance() is too lax
         raise TypeError(f"Setting '{key}' requires {expected.__name__}, got {type(value).__name__}")
-    if key == "display_mode" and value not in VALID_DISPLAY_MODES:
-        raise ValueError(f"Invalid display mode: {value!r}")
+    if key in VALID and value not in VALID[key]:
+        raise ValueError(f"Invalid value for '{key}': {value!r}")
     low, high = RANGES.get(key, (None, None))
     if low is not None and not low <= value <= high:
         raise ValueError(f"Setting '{key}' must be between {low} and {high}")

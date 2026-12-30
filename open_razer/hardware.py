@@ -1,23 +1,27 @@
 #!/usr/bin/env python3
 """HID transport and high-level operations for Razer devices.
 
-Three rules keep this safe on macOS:
+Four rules keep this safe on macOS:
 
 * Devices are opened in shared mode. hidapi seizes them by default, which fails
   with "open failed" while macOS or Razer's own driver uses the interface.
 * Reports only ever go to the control interface. Sending them to the others is
   at best ignored and at worst makes the device drop off the USB bus.
-* All hidapi calls run on one dedicated thread. hidapi is not thread-safe, and
-  replies can only be matched to a request when conversations do not overlap.
+* All hidapi calls run on one dedicated thread, because hidapi is not thread-safe.
+* Only one of our processes talks to a device at a time. Otherwise the menu bar app
+  and the settings window could read each other's answers.
 """
 
 import atexit
 import contextlib
 import ctypes
+import fcntl
 import functools
 import importlib
 import logging
+import os
 import queue
+import tempfile
 import threading
 import time
 from concurrent.futures import Future
@@ -48,8 +52,8 @@ STATUS_NAMES = {
 }
 
 SEND_ATTEMPTS = 3
-RESPONSE_POLLS = 10       # some receivers need up to 400 ms to answer
-POLL_DELAY = 0.05         # seconds
+# Seconds before each look for an answer: most devices need 5 ms, some receivers up to 400 ms
+POLL_DELAYS = (0.004, 0.008, 0.015, 0.03, 0.05, 0.05, 0.05, 0.05, 0.05, 0.1, 0.1)
 RETRY_DELAY = 0.2         # seconds
 SILENT_DELAY = 0.01       # seconds between reports that get no answer
 
@@ -139,6 +143,17 @@ def _open(path):
     dev = hid.device()
     dev.open_path(path)
     return dev
+
+
+@_on_hid_thread
+def open_listener(path):
+    """Open an interface to read its input reports. The reading itself may happen on any thread."""
+    return _open(path)
+
+
+@_on_hid_thread
+def close_listener(handle):
+    _close(handle)
 
 
 # --- Discovery ---------------------------------------------------------------
@@ -280,8 +295,8 @@ def _exchange(dev, report, command_desc):
         if attempt:
             time.sleep(RETRY_DELAY)
         dev.send_feature_report(b"\x00" + report)
-        for _ in range(RESPONSE_POLLS):
-            time.sleep(POLL_DELAY)
+        for delay in POLL_DELAYS:
+            time.sleep(delay)
             response = dev.get_feature_report(0x00, REPORT_LEN + 1)
             if validate_response(response, command_desc, report):
                 return response, protocol.STATUS_SUCCESS
@@ -299,15 +314,29 @@ def _exchange(dev, report, command_desc):
     return None, status
 
 
+@contextlib.contextmanager
+def _conversation(pid):
+    """Keep other processes of this app away from a device."""
+    with open(os.path.join(tempfile.gettempdir(), f"open-razer-{pid:04x}.lock"), "a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 @_on_hid_thread
-def send_reports(device: dict, reports: list, command_desc: str = "", silent: bool = False):
+def send_reports(device: dict, reports: list, command_desc: str = "", silent: bool = False, responses=None):
     """Send reports over one connection. Returns the last response or None.
+    All responses are added to the list `responses`, if given.
 
     `silent` is for commands that some devices never answer; the result is then b"".
 
     The outcome is also kept in the device's `_diag_*` keys so callers can tell
     a permission problem from a device that does not answer.
     """
+    with _conversation(device["pid"]):
+        return _send_reports(device, reports, command_desc, silent, responses)
+
+
+def _send_reports(device, reports, command_desc, silent, responses):
     iface = control_interface(device)
     errors, open_failed, response, status = [], 0, None, None
     if iface is None:
@@ -320,6 +349,8 @@ def send_reports(device: dict, reports: list, command_desc: str = "", silent: bo
         try:
             dev = _open(iface["path"])
             opened = True
+            if responses is not None:
+                responses.clear()
             for report in reports:
                 if silent:
                     dev.send_feature_report(b"\x00" + report)
@@ -329,6 +360,8 @@ def send_reports(device: dict, reports: list, command_desc: str = "", silent: bo
                 response, status = _exchange(dev, report, command_desc)
                 if response is None:
                     break
+                if responses is not None:
+                    responses.append(response)
             errors, open_failed = [], 0  # the second attempt worked
             break
         except Exception as e:
@@ -368,6 +401,14 @@ def failure_reason(device: dict) -> str:
 def query(device, report, desc):
     response = send_reports(device, [report], desc)
     return None if response is None else response[_ARGS:_CRC]
+
+
+def query_all(device, reports, desc) -> list:
+    """Arguments of the answers to several reports. Raises RazerError unless all are answered."""
+    responses = []
+    if reports and send_reports(device, reports, desc, responses=responses) is None:
+        raise RazerError(failure_reason(device))
+    return [response[_ARGS:_CRC] for response in responses]
 
 
 def send(device, reports, desc, silent=False):

@@ -129,6 +129,8 @@ BLACKWIDOW_V4_PRO_KEYS = [
 
 ONBOARD = {
     0x00B9: {  # Basilisk V3 X HyperSpeed
+        "shift_name": "With Hypershift held",
+        "shift_factory": {0x04: "00000000000000", 0x05: "00000000000000"},
         "command": 0x0C,
         "macros": False,
         "names": {0x02: "Right button", 0x03: "Wheel click", 0x04: "Back button", 0x05: "Forward button",
@@ -137,6 +139,9 @@ ONBOARD = {
                     0x09: "01010900000000", 0x0A: "01010a00000000", 0x39: "0c010100000000", 0x60: "06010600000000"},
     },
     0x028D: {  # BlackWidow V4 Pro
+        "shift_name": "With Fn held",
+        "shift_factory": {0x78: "11010400000000", 0x79: "11010300000000", 0x7A: "11010900000000",
+                          0x7B: "11010800000000", 0x7E: "09018200000000", 0x81: "07010400000000"},
         "command": 0x0D,
         "macros": True,
         "names": {0xA9: "Command dial button", 0xCF: "Side button 1", 0xD0: "Side button 2", 0xD1: "Side button 3",

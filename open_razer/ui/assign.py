@@ -4,10 +4,12 @@ import time
 
 from PyQt6.QtCore import QEvent, Qt, pyqtSignal
 from PyQt6.QtWidgets import (
-    QHBoxLayout, QListWidget, QMessageBox, QPushButton, QSpinBox, QStackedWidget, QVBoxLayout, QWidget,
+    QAbstractItemView, QFileDialog, QHBoxLayout, QInputDialog, QListWidget, QListWidgetItem, QMenu, QMessageBox,
+    QPlainTextEdit, QPushButton, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from open_razer import onboard
+from open_razer import actions, onboard, state
+from open_razer.hardware import RazerError
 from open_razer.mac_keys import MAC_KEYS
 from open_razer.ui.widgets import Choice, Rows, Switch, label
 
@@ -134,6 +136,80 @@ class ActionEditor(QWidget):
         return self.choice.currentData()
 
 
+class MacEditor(QWidget):
+    """Open an app, run a shortcut or paste a text."""
+
+    KINDS = {"Open an app": "app", "Run a shortcut": "shortcut", "Paste a text": "text"}
+
+    def __init__(self):
+        super().__init__()
+        self.app = None  # (bundle id, name)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(12)
+        self.kind = Choice("Mac action")
+        for text, kind in self.KINDS.items():
+            self.kind.addItem(text, kind)
+        self.kind.activated.connect(lambda _: self._kind_changed())
+        layout.addWidget(self.kind)
+        self.choose = QPushButton("Choose app…")
+        self.choose.clicked.connect(self._choose_app)
+        self.shortcut = Choice("Shortcut")
+        self.text = QPlainTextEdit()
+        self.text.setAccessibleName("Text to paste")
+        self.text.setPlaceholderText("Text to paste")
+        for widget in (self.choose, self.shortcut, self.text):
+            layout.addWidget(widget)
+        layout.addWidget(label("Works while the menu bar app runs. A mouse only copies a text, press ⌘V to paste it.",
+                               "muted", wrap=True))
+        layout.addStretch()
+        self._kind_changed()
+
+    def _kind_changed(self):
+        kind = self.kind.currentData()
+        self.choose.setVisible(kind == "app")
+        self.shortcut.setVisible(kind == "shortcut")
+        self.text.setVisible(kind == "text")
+        if kind == "shortcut" and not self.shortcut.count():
+            self.shortcut.addItems(actions.shortcuts() or ["No shortcuts found"])
+
+    def _choose_app(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose an app", "/Applications", "Apps (*.app)")
+        if path:
+            try:
+                self.set_app(*actions.app_info(path))
+            except RazerError as e:
+                QMessageBox.warning(self, "Choose an app", str(e))
+
+    def set_app(self, bundle, name):
+        self.app = bundle, name
+        self.choose.setText(name)
+
+    def show_action(self, action):
+        self.kind.setCurrentIndex(self.kind.findData(action["kind"]))
+        self._kind_changed()
+        if action["kind"] == "app":
+            self.set_app(action["value"], action.get("name") or action["value"])
+        elif action["kind"] == "shortcut":
+            if self.shortcut.findText(action["value"]) < 0:
+                self.shortcut.addItem(action["value"])
+            self.shortcut.setCurrentText(action["value"])
+        else:
+            self.text.setPlainText(action["value"])
+
+    def action(self):
+        kind = self.kind.currentData()
+        if kind == "app":
+            value, name = self.app or ("", "")
+        elif kind == "shortcut":
+            value = self.shortcut.currentText()
+            name = value
+        else:
+            value = self.text.toPlainText()
+            name = "“" + " ".join(value.split())[:24] + "”"
+        return {"kind": kind, "value": value, "name": name}
+
+
 class MacroEditor(QWidget):
     def __init__(self):
         super().__init__()
@@ -149,9 +225,21 @@ class MacroEditor(QWidget):
         self.list = QListWidget()
         self.list.setAccessibleName("Macro steps")
         self.list.setMinimumHeight(110)
+        self.list.setToolTip("Drag a step to move it. Double-click a pause to change it.")
+        self.list.setDragDropMode(QAbstractItemView.DragDropMode.InternalMove)
+        self.list.model().rowsMoved.connect(lambda *_: self._moved())
+        self.list.itemActivated.connect(lambda _: self._edit())
         layout.addWidget(self.list, 1)
         row = QHBoxLayout()
-        self.remove, self.clear = QPushButton("Remove step"), QPushButton("Clear")
+        self.library = QToolButton()
+        self.library.setText("Library")
+        self.library.setObjectName("small")
+        self.library.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        self.library_menu = QMenu(self.library)
+        self.library_menu.aboutToShow.connect(self._fill_library)
+        self.library.setMenu(self.library_menu)
+        row.addWidget(self.library)
+        self.remove, self.clear = QPushButton("Remove"), QPushButton("Clear")
         self.remove.clicked.connect(self._remove)
         self.clear.clicked.connect(lambda: self.set_steps([]))
         for button in (self.remove, self.clear):
@@ -204,6 +292,37 @@ class MacroEditor(QWidget):
         self._last = now
         self._show()
 
+    def _moved(self):
+        self.steps = [self.list.item(row).data(Qt.ItemDataRole.UserRole) for row in range(self.list.count())]
+
+    def _edit(self):
+        row = self.list.currentRow()
+        if 0 <= row < len(self.steps) and self.steps[row][0] == "wait":
+            value, ok = QInputDialog.getInt(self, "Pause", "Milliseconds:", self.steps[row][1], 1, 0xFFFF)
+            if ok:
+                self.steps[row] = ("wait", value)
+                self._show()
+                self.list.setCurrentRow(row)
+
+    def _fill_library(self):
+        """Saved macros, to use on any key."""
+        self.library_menu.clear()
+        saved = sorted(state.macros().items(), key=lambda item: item[0].lower())
+        for name, steps in saved:
+            self.library_menu.addAction(name.replace("&", "&&"), lambda s=steps: self.set_steps(s))
+        if saved:
+            self.library_menu.addSeparator()
+        self.library_menu.addAction("Save this macro…", self._save_to_library).setEnabled(bool(self.steps))
+        if saved:
+            delete = self.library_menu.addMenu("Delete")
+            for name, _ in saved:
+                delete.addAction(name.replace("&", "&&"), lambda n=name: state.delete_macro(n))
+
+    def _save_to_library(self):
+        name, ok = QInputDialog.getText(self, "Save macro", "Name. An existing macro with this name is replaced.")
+        if ok and name.strip():
+            state.save_macro(name.strip(), self.steps)
+
     def _remove(self):
         row = self.list.currentRow()
         if 0 <= row < len(self.steps):
@@ -223,9 +342,12 @@ class MacroEditor(QWidget):
     def _show(self):
         self.list.clear()
         for action, value in self.steps:
-            self.list.addItem(f"Wait {value} ms" if action == "wait" else
-                              f"{'Press' if action == 'down' else 'Release'} "
-                              f"{onboard.USAGE_NAMES.get(value, hex(value))}")
+            text = f"Wait {value} ms" if action == "wait" else \
+                f"{'Press' if action == 'down' else 'Release'} {onboard.USAGE_NAMES.get(value, hex(value))}"
+            item = QListWidgetItem(text)
+            item.setData(Qt.ItemDataRole.UserRole, (action, value))
+            item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsDropEnabled)  # drop between steps, not on one
+            self.list.addItem(item)
         self.list.scrollToBottom()
 
     def show_function(self, function):
@@ -270,8 +392,9 @@ class AssignPanel(QWidget):
         form.addLayout(row)
         layout.addWidget(self.form, 1)
         layout.addStretch()
-        layout.addWidget(label("Stored in the device, so it works without this app and on other computers.", "muted",
-                               wrap=True))
+        self.stored_note = label("Stored in the device, so it works without this app and on other computers.", "muted",
+                                 wrap=True)
+        layout.addWidget(self.stored_note)
         self.btn_reset_all = QPushButton("Reset all buttons…")
         self.btn_reset_all.clicked.connect(self._reset_all)
         layout.addWidget(self.btn_reset_all)
@@ -295,10 +418,14 @@ class AssignPanel(QWidget):
                                                           for n, u in onboard.MEDIA_USAGES.items()}))]
         if device["type"] == "mouse":
             mouse = {name: onboard.mouse(code) for name, code in onboard.MOUSE_ACTIONS.items()}
-            kinds += [("Mouse action", ActionEditor("Mouse action", {**mouse, "Double click": onboard.double_click()})),
+            kinds += [("Mouse action", ActionEditor("Mouse action", {**mouse, "Double click": onboard.double_click(),
+                                                                    "Hypershift while held": onboard.hypershift()})),
                       ("DPI", ActionEditor("DPI", {n: onboard.dpi(c) for n, c in onboard.DPI_ACTIONS.items()}))]
+            self.mouse_actions = kinds[-2][1].choice
         if self.macro:
             kinds.append(("Macro", self.macro))
+        self.mac = MacEditor()
+        kinds.append(("On this Mac", self.mac))
         kinds.append(("Off", ActionEditor("Off", {"Does nothing": onboard.off()})))
         for text, editor in kinds:
             self.kind.addItem(text, editor)
@@ -306,53 +433,75 @@ class AssignPanel(QWidget):
 
     def show_button(self, button, function):
         self.button, self.current = button, function
-        self.title.setText(onboard.layout(self.device)["names"][button])
-        self.now.setText(f"Now: {onboard.describe(function)}")
+        known, action = onboard.layout(self.device), actions.find(self.device, button, function)
+        held = f", {known['shift_name'][0].lower()}{known['shift_name'][1:]}" if button & onboard.SHIFT else ""
+        self.title.setText(known["names"][button & 0xFF] + held)
+        self.now.setText(f"Now: {actions.describe(action) if action else onboard.describe(function)}")
         self.form.show()
         self.btn_reset_all.setEnabled(True)
         self.btn_reset.setEnabled(function != onboard.factory(self.device, button))
         wanted = {onboard.KEY: "Keyboard shortcut", onboard.MEDIA: "Media key", onboard.MOUSE: "Mouse action",
-                  onboard.DOUBLE_CLICK: "Mouse action", onboard.DPI: "DPI", onboard.OFF: "Off",
+                  onboard.DOUBLE_CLICK: "Mouse action", onboard.SHIFT_LAYER: "Mouse action", onboard.DPI: "DPI",
+                  onboard.OFF: "Off",
                   **dict.fromkeys(onboard.MACROS, "Macro")}.get(function[0], "Keyboard shortcut")
+        if action:
+            wanted = "On this Mac"
+            self.mac.show_action(action)
         self.kind.setCurrentIndex(max(0, self.kind.findText(wanted)))
         self._kind_changed()
         self.shortcut.show_function(function)
         if self.macro:
             self.macro.record.setChecked(False)
             self.macro.set_steps([])
-        if function[0] in onboard.MACROS and self.macro:
+        if function[0] in onboard.MACROS and self.macro and not action:
             self.want_macro.emit(button, function)
         if self.kind.currentText() == wanted and function[0] in (
-                onboard.KEY, onboard.MEDIA, onboard.MOUSE, onboard.DOUBLE_CLICK, onboard.DPI, *onboard.MACROS):
+                onboard.KEY, onboard.MEDIA, onboard.MOUSE, onboard.DOUBLE_CLICK, onboard.SHIFT_LAYER, onboard.DPI,
+                *onboard.MACROS) and not action:
             self.editors.currentWidget().show_function(function)
         elif self.macro:
             self.macro._mode_changed()
 
     def _kind_changed(self):
-        self.editors.setCurrentWidget(self.kind.currentData())
+        editor = self.kind.currentData()
+        self.editors.setCurrentWidget(editor)
+        self.stored_note.setVisible(editor not in (self.macro, self.mac))  # no space for it, or not true
 
     def _save(self):
         button, name, editor = self.button, self.title.text(), self.kind.currentData()
         if editor is self.macro:
             self.macro.record.setChecked(False)
             steps, mode, times = list(self.macro.steps), self.macro.mode.currentData(), self.macro.times.value()
-            self.save.emit(lambda device: onboard.assign_macro(device, button, steps, mode, times),
-                           f"{name}: macro saved", [button])
+            self._emit(lambda device: onboard.assign_macro(device, button, steps, mode, times), f"{name}: macro saved")
+        elif editor is self.mac:
+            action = self.mac.action()
+            self.save.emit(lambda device: actions.assign(device, button, action), f"{name}: {actions.describe(action)}",
+                           [button])
         else:
             function = editor.function()
             if function is None:
                 self.now.setText("Choose a key or press a shortcut first.")
                 return
-            self.save.emit(lambda device: onboard.assign(device, button, function),
-                           f"{name}: {onboard.describe(function)}", [button])
+            self._emit(lambda device: onboard.assign(device, button, function), f"{name}: {onboard.describe(function)}")
 
     def _reset(self):
         button = self.button
-        self.save.emit(lambda device: onboard.reset(device, button), f"{self.title.text()}: default restored",
-                       [button])
+        self._emit(lambda device: onboard.reset(device, button), f"{self.title.text()}: default restored")
+
+    def _emit(self, job, message):
+        """Save a function that replaces the Mac action the button may have had."""
+        button = self.button
+
+        def work(device):
+            job(device)
+            actions.forget(device, button)
+        self.save.emit(work, message, [button])
 
     def _reset_all(self):
         answer = QMessageBox.question(self, "Reset all buttons", "Give every button of this device its factory "
-                                      "function back? Macros made with this app are deleted.")
+                                      "function back? Macros in the device are deleted, your library stays.")
         if answer == QMessageBox.StandardButton.Yes:
-            self.save.emit(onboard.reset_all, "All buttons have their default functions", None)
+            def work(device):
+                onboard.reset_all(device)
+                actions.forget(device)
+            self.save.emit(work, "All buttons have their default functions", None)

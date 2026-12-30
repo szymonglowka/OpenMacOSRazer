@@ -20,8 +20,10 @@ class Drawing(QWidget):
         self._glow, self._rainbow = None, False
         self._areas = {}  # button -> list of QRectF
 
-    def set_functions(self, device, functions):
-        self.device, self.functions = device, functions
+    def set_functions(self, device, functions, texts, shift=0):
+        """`functions` and `texts` belong to the buttons plus `shift`, the layer that is shown."""
+        self.device, self.shift, self._texts = device, shift, texts
+        self.functions = {b & 0xFF: f for b, f in functions.items() if b & onboard.SHIFT == shift}
         self._names = onboard.layout(device)["names"]
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._announce()
@@ -50,10 +52,10 @@ class Drawing(QWidget):
             self.setAccessibleName("Buttons of the device")
 
     def _text(self, button):
-        return onboard.describe(self.functions[button])
+        return self._texts[button | self.shift]
 
     def _changed(self, button):
-        return self.functions[button] != onboard.factory(self.device, button)
+        return self.functions[button] != onboard.factory(self.device, button | self.shift)
 
     def _at(self, position):
         if not self.interactive:

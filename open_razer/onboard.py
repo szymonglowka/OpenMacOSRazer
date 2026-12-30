@@ -19,7 +19,9 @@ from open_razer.remap import KEYS, TARGETS
 logger = logging.getLogger(__name__)
 
 TID = 0x1F
-PROFILE = 1  # the stored profile; devices copy it to the active one at once
+STORED, LIVE = 1, 0  # writing the stored profile changes the live one too; the live one alone is temporary
+READ_AT_ONCE = 48  # buttons in one conversation, about 0.3 seconds
+SHIFT = 0x200  # added to a button: its function while Hypershift (mouse) or Fn (keyboard) is held
 
 OFF, MOUSE, KEY, MACRO_TIMES, MACRO_HOLD, MACRO_TOGGLE, DPI, MEDIA, DOUBLE_CLICK, SHIFT_LAYER = (
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x0A, 0x0B, 0x0C)
@@ -70,12 +72,24 @@ def double_click() -> bytes:
     return _function(DOUBLE_CLICK, 1)
 
 
+def hypershift() -> bytes:
+    return _function(SHIFT_LAYER, 1)
+
+
 def dpi(action) -> bytes:
     return _function(DPI, action)
 
 
 def factory(device, button) -> bytes:
-    return bytes.fromhex(layout(device)["factory"][button])
+    known, key = layout(device), button & 0xFF
+    changed = known["shift_factory"] if button & SHIFT else {}
+    return bytes.fromhex(changed.get(key) or known["factory"][key])
+
+
+def buttons(device) -> list:
+    """All buttons that can be changed, without their Hypershift functions; the extra ones come first."""
+    known = layout(device)
+    return sorted(set(known["factory"]) - set(known.get("locked", ())), key=lambda b: b not in known.get("extra", ()))
 
 
 def describe(function: bytes) -> str:
@@ -102,27 +116,45 @@ def describe(function: bytes) -> str:
 
 def _check_button(device, button):
     known = layout(device)
-    if known is None or button not in known["factory"] or button in known.get("locked", ()):
+    if known is None or button & 0xFF not in known["factory"] or button & 0xFF in known.get("locked", ()):
         raise RazerError("This button cannot be changed.")
     return known
 
 
-def read(device, button) -> bytes:
-    command = layout(device)["command"]
-    args = hardware.query(device, protocol.construct_razer_report(TID, 0x02, 0x80 | command, 10, [PROFILE, button, 0]),
-                          "read_button")
-    if args is None:
-        raise RazerError(hardware.failure_reason(device))
-    if args[1] != button:
-        raise RazerError("The device did not report its buttons. Try again.")
-    return bytes(args[3:10])
+def _address(button, profile):
+    return [profile, button & 0xFF, int(bool(button & SHIFT))]
 
 
-def _write(device, button, function):
+def read_many(device, wanted, profile=STORED) -> dict:
+    """{button: function}"""
+    command, result = 0x80 | layout(device)["command"], {}
+    for start in range(0, len(wanted), READ_AT_ONCE):  # in between, others get a turn
+        part = wanted[start:start + READ_AT_ONCE]
+        reports = [protocol.construct_razer_report(TID, 0x02, command, 10, _address(b, profile)) for b in part]
+        for _ in range(3):  # other software may have taken an answer
+            pairs = list(zip(part, hardware.query_all(device, reports, "read_buttons"), strict=True))
+            if all(args[1] == button & 0xFF for button, args in pairs):
+                break
+        else:
+            raise RazerError("The device did not report its buttons. Try again.")
+        result.update((button, bytes(args[3:10])) for button, args in pairs)
+    return result
+
+
+def read(device, button, profile=STORED) -> bytes:
+    return read_many(device, [button], profile)[button]
+
+
+def all_buttons(device) -> list:
+    """The buttons that can be changed, each also with Hypershift."""
+    return [button | shift for button in buttons(device) for shift in (0, SHIFT)]
+
+
+def _write(device, button, function, profile=STORED):
     command = layout(device)["command"]
-    report = protocol.construct_razer_report(TID, 0x02, command, 10, [PROFILE, button, 0, *function])
+    report = protocol.construct_razer_report(TID, 0x02, command, 10, [*_address(button, profile), *function])
     hardware.send(device, [report], "write_button")
-    if read(device, button) != function:
+    if read(device, button, profile) != function:
         raise RazerError("The device did not keep the new function.")
 
 
@@ -135,19 +167,97 @@ def assign(device, button, function: bytes):
         _discard_macro(device, button, old)
 
 
+def end_use(device, wanted=None):
+    """Undo restore(temporary=True): the stored functions count again, for all or for the given buttons."""
+    wanted = all_buttons(device) if wanted is None else wanted
+    stored, live = read_many(device, wanted), read_many(device, wanted, LIVE)
+    for button in wanted:
+        if live[button] != stored[button]:
+            _write(device, button, stored[button], LIVE)
+
+
+def capture(device) -> dict:
+    """Everything that is not a factory function, ready for JSON."""
+    result = {}
+    for button, function in read_many(device, all_buttons(device)).items():
+        if function == factory(device, button):
+            continue
+        entry = {"function": function.hex()}
+        if function[0] in MACROS:
+            try:
+                entry["steps"] = [list(step) for step in read_macro(device, function)]
+            except RazerError as e:
+                logger.warning("Macro of button %#x is not saved: %s", button, e)
+                continue
+        result[f"{button:03X}"] = entry
+    return result
+
+
+def _saved(entry):
+    """(function, macro steps or None) of a captured entry. Raises ValueError if it is damaged."""
+    function = bytes.fromhex(entry["function"])
+    if len(function) != 7:
+        raise ValueError("wrong length")
+    return function, valid_steps(entry["steps"]) if function[0] in MACROS else None
+
+
+def restore(device, saved: dict, temporary=False) -> list:
+    """Make the buttons what capture() returned: stored, or only until end_use(). -> changed buttons
+
+    A macro cannot be used temporarily unless the button has the same one stored,
+    because every macro has to be written to the memory of the device."""
+    wanted, known = {}, all_buttons(device)
+    for name, entry in saved.items():
+        button = int(name, 16)
+        if button in known:
+            wanted[button] = _saved(entry)
+    now, changed = read_many(device, known, LIVE if temporary else STORED), []
+    for button in known:
+        function, steps = wanted.get(button, (factory(device, button), None))
+        if steps is not None:
+            stored = read(device, button) if temporary else now[button]
+            if stored[0] in MACROS and finish_steps(read_macro(device, stored)) == finish_steps(steps):
+                function = function[:2] + stored[2:4] + function[4:]
+            elif temporary:
+                logger.info("Button %#x: its macro is not in the device, keeping the stored function", button)
+                function = stored
+            else:
+                assign_macro(device, button, steps, function[0], function[4] or 1)
+                changed.append(button)
+                continue
+        if now[button] == function:
+            continue
+        changed.append(button)
+        if temporary:
+            _write(device, button, function, LIVE)
+        else:
+            assign(device, button, function)
+    return changed
+
+
 def reset(device, button):
     assign(device, button, factory(device, button))
 
 
 def reset_all(device):
-    known = layout(device)
-    for button in known["factory"]:
-        if button not in known.get("locked", ()):
+    for button, function in read_many(device, all_buttons(device)).items():
+        if function != factory(device, button):
             reset(device, button)
 
 
 # --- Macros ----------------------------------------------------------------------
 # Steps are ("down", usage), ("up", usage) and ("wait", milliseconds).
+
+def valid_steps(steps) -> list:
+    """Steps read from a file. Raises ValueError if they are damaged."""
+    result = []
+    for step in steps if isinstance(steps, list) else [None]:
+        if not isinstance(step, (list, tuple)) or len(step) != 2 or step[0] not in ("down", "up", "wait") \
+                or type(step[1]) is not int or not 0 <= step[1] <= (0xFFFF if step[0] == "wait" else 0xFF):
+            raise ValueError("Damaged macro step")
+        result.append(tuple(step))
+    return result
+
 
 def finish_steps(steps) -> list:
     """Release every key that is still held, so that no key can get stuck."""

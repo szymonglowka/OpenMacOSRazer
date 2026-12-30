@@ -2,30 +2,17 @@
 
 from PyQt6.QtCore import QRectF, Qt, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen
-from PyQt6.QtWidgets import (QAbstractItemView, QDialog, QDialogButtonBox, QHBoxLayout, QHeaderView,
-                             QLabel, QPushButton, QTableWidget, QVBoxLayout, QWidget)
+from PyQt6.QtWidgets import (
+    QAbstractItemView, QDialog, QDialogButtonBox, QFileDialog, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
+    QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
+)
 
+from open_razer import actions
 from open_razer import remap as razer_remap
+from open_razer.hardware import RazerError
+from open_razer.key_battery import key_label
 from open_razer.ui import theme
 from open_razer.ui.widgets import Choice, label
-
-# Key positions of a full-size keyboard in OpenRazer's matrix, column by column ("" = no known key).
-KEY_LABELS = [
-    "M6,Esc,,F1,F2,F3,F4,F5,F6,F7,F8,F9,F10,F11,F12,PrS,ScL,Pau,,,Logo,",
-    "M1,`,1,2,3,4,5,6,7,8,9,0,-,=,Bksp,Ins,Home,PgU,Num,/,*,-",
-    "M2,Tab,Q,W,E,R,T,Y,U,I,O,P,[,],,Del,End,PgD,7,8,9,+",
-    "M3,Caps,A,S,D,F,G,H,J,K,L,;,',#,Ret,,,,4,5,6,",
-    "M4,Shift,\\,Z,X,C,V,B,N,M,COMMA,.,/,,Shift,,Up,,1,2,3,Ent",
-    "M5,Ctrl,Cmd,Opt,,,,Space,,,,Opt,Fn,Menu,Ctrl,Left,Down,Right,,0,.,",
-]
-
-
-def key_label(row, col, frame):
-    """Names are only known for the layout of full-size keyboards."""
-    if frame["rows"] < 6 or frame["cols"] < 22 or row >= len(KEY_LABELS):
-        return ""
-    labels = KEY_LABELS[row].split(",")
-    return labels[col].replace("COMMA", ",") if col < len(labels) else ""
 
 
 class KeyGrid(QWidget):
@@ -188,3 +175,73 @@ class RemapDialog(QDialog):
             self.error.setText("The same key is on the list twice.")
             return
         self.accept()
+
+
+class AppProfilesDialog(QDialog):
+    """Which profile to use while an app is in front."""
+
+    def __init__(self, parent, rules, profiles):
+        super().__init__(parent)
+        self.setWindowTitle("Profiles in apps")
+        self.setMinimumSize(520, 380)
+        self._profiles = profiles
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 20)
+        layout.setSpacing(12)
+        layout.addWidget(label("While one of these apps is in front, your devices use its profile. In every other app "
+                               "they go back to your normal settings.", "muted", wrap=True))
+        self.table = QTableWidget(0, 2)
+        self.table.setHorizontalHeaderLabels(["App", "Profile"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(44)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        layout.addWidget(self.table, 1)
+        for bundle, rule in rules.items():
+            self.add_app(bundle, rule["name"], rule["profile"])
+        layout.addWidget(label("Macros are used only if the same macro is already stored in the key.", "muted",
+                               wrap=True))
+        row = QHBoxLayout()
+        for text, slot in (("Add app…", self._choose), ("Remove", self._remove)):
+            button = QPushButton(text)
+            button.setAutoDefault(False)
+            button.clicked.connect(slot)
+            row.addWidget(button)
+        row.addStretch()
+        box = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        box.accepted.connect(self.accept)
+        box.rejected.connect(self.reject)
+        row.addWidget(box)
+        layout.addLayout(row)
+
+    def _choose(self):
+        path, _ = QFileDialog.getOpenFileName(self, "Choose an app", "/Applications", "Apps (*.app)")
+        if path:
+            try:
+                self.add_app(*actions.app_info(path))
+            except RazerError as e:
+                QMessageBox.warning(self, "Choose an app", str(e))
+
+    def add_app(self, bundle, name, profile=None):
+        if bundle in self.rules():
+            return
+        row = self.table.rowCount()
+        self.table.insertRow(row)
+        item = QTableWidgetItem(name)
+        item.setData(Qt.ItemDataRole.UserRole, bundle)
+        self.table.setItem(row, 0, item)
+        choice = Choice(f"Profile for {name}")
+        choice.addItems(self._profiles)
+        if profile in self._profiles:
+            choice.setCurrentText(profile)
+        self.table.setCellWidget(row, 1, choice)
+
+    def _remove(self):
+        if self.table.currentRow() >= 0:
+            self.table.removeRow(self.table.currentRow())
+
+    def rules(self) -> dict:
+        return {self.table.item(row, 0).data(Qt.ItemDataRole.UserRole): {
+                    "name": self.table.item(row, 0).text(), "profile": self.table.cellWidget(row, 1).currentText()}
+                for row in range(self.table.rowCount())}

@@ -72,7 +72,8 @@ class FakeHandle:
         self.bus.sent.append((self.path, report))
         self.request = report
         if report[6] == 0x02 and report[7] in (0x0C, 0x0D):
-            self.bus.buttons[self.path, report[9]] = bytes(report[11:18])
+            for profile in {report[8], 0}:  # the stored profile is copied to the live one
+                self.bus.buttons[self.path, profile, report[9], report[10]] = bytes(report[11:18])
         elif report[6] == 0x06:
             self._macro_command(report)
         elif report[7] < 0x80:
@@ -96,7 +97,9 @@ class FakeHandle:
             pid, button = int(self.path[:4], 16), request[9]
             known = ONBOARD.get(pid, {}).get("factory", {})
             if button in known and request[7] == 0x80 | ONBOARD[pid]["command"]:
-                return [*request[8:11], *self.bus.buttons.get((self.path, button), bytes.fromhex(known[button]))]
+                factory = ONBOARD[pid]["shift_factory"].get(button) if request[10] else None
+                return [*request[8:11], *self.bus.buttons.get((self.path, request[8], button, request[10]),
+                                                              bytes.fromhex(factory or known[button]))]
         if request[6] == 0x06 and request[7] in (0x88, 0x89):
             macro = self.bus.macros.get(bytes(request[8:10]), b"")
             if request[7] == 0x88:

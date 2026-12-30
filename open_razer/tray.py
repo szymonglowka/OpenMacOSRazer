@@ -19,17 +19,21 @@ from logging.handlers import RotatingFileHandler
 
 import rumps
 
+from open_razer import actions, key_battery, updates
 from open_razer import hardware as razer
 from open_razer import history as razer_history
 from open_razer import state as razer_state
 from open_razer.cli import SHOW_SETTINGS
-from open_razer.settings import IDLE_CHOICES, Settings
+from open_razer.dpi_popup import Popup, Watcher
+from open_razer.settings import IDLE_CHOICES, KEY_BATTERY_CHOICES, Settings
 
 TICK = 30                    # seconds between checks whether an update is due
 SLEEP_TIMEOUT = 5            # seconds to switch lights off before the Mac sleeps
 WAKE_DELAY = 2.0             # seconds for USB to come back after sleep
 MAX_BACKOFF = 300            # seconds between attempts while reads keep failing
 FAILURES_BEFORE_WARNING = 3
+SWITCH_DELAY = 0.6           # seconds an app must stay in front before its profile is used
+UPDATE_EVERY = 86400         # seconds between looks for a new version
 REMEMBER_LEVEL = 3600        # seconds to keep showing the level of a sleeping device
 
 INPUT_MONITORING_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
@@ -119,6 +123,11 @@ def call_on_main(func, *args):
     AppHelper.callAfter(func, *args)
 
 
+def call_later(seconds, func, *args):
+    from PyObjCTools import AppHelper
+    AppHelper.callLater(seconds, func, *args)
+
+
 def notify(title, subtitle, message):
     """Show a notification. rumps needs an app bundle, so fall back to osascript."""
     try:
@@ -194,6 +203,24 @@ def _observe_power(on_sleep, on_wake) -> list:
             for name, func in events.items()]
 
 
+def _observe_apps(activated) -> list:
+    """Call `activated(bundle id)` when another app comes to the front."""
+    from AppKit import NSWorkspace
+    workspace = NSWorkspace.sharedWorkspace()
+
+    def changed(notification):
+        app = notification.userInfo().get("NSWorkspaceApplicationKey")
+        activated(app.bundleIdentifier() if app else None)
+    return [workspace.notificationCenter().addObserverForName_object_queue_usingBlock_(
+        "NSWorkspaceDidActivateApplicationNotification", None, None, changed)]
+
+
+def _front_app():
+    from AppKit import NSWorkspace
+    app = NSWorkspace.sharedWorkspace().frontmostApplication()
+    return app.bundleIdentifier() if app else None
+
+
 class RazerBatteryApp(rumps.App):
     def __init__(self):
         super().__init__("Razer Battery", quit_button=None)
@@ -213,9 +240,19 @@ class RazerBatteryApp(rumps.App):
         self._lights = threading.Lock()
         self._read_idle = _idle_reader()
         self._profiles = []
+        self._front = None           # app in front
+        self._used_profile = None    # profile of that app, if it has one
+        self._keyboard_shows = set()  # keyboards that show the battery
+        self._new_version = None
+        self._last_update_check = 0.0
+        self._popup = Popup()
+        self._watcher = Watcher(lambda dpi: call_on_main(self._show_dpi, dpi))
+        self._hotkeys = actions.HotKeys(self._run_action)
         self._build_menu()
         self._render()
-        self._power_observers = _observe_power(self._on_sleep, self._on_wake)
+        self._listen_for_actions()
+        self._observers = _observe_power(self._on_sleep, self._on_wake) + _observe_apps(self._app_changed)
+        self._app_changed(_front_app())
         self.update()
 
     # --- Menu ---
@@ -236,7 +273,7 @@ class RazerBatteryApp(rumps.App):
             for name in self._profiles:
                 profiles.add(rumps.MenuItem(name, callback=lambda _, n=name: self._apply_profile(n)))
             items.append(profiles)
-        items += [None, self._settings_menu(),
+        items += [None, self._settings_menu(), self._update_item(),
                   rumps.MenuItem("Show Log in Finder", callback=self._open_log), None,
                   rumps.MenuItem("Quit", callback=rumps.quit_application)]
         self.menu.clear()
@@ -275,6 +312,17 @@ class RazerBatteryApp(rumps.App):
         lights = rumps.MenuItem("Turn Lights Off During Sleep", callback=self._toggle_lights)
         lights.state = int(self.settings.get("lights_off_on_sleep"))
         menu.add(lights)
+        battery = rumps.MenuItem("Mouse Battery on the Keyboard")
+        for value, label in KEY_BATTERY_CHOICES.items():
+            item = rumps.MenuItem(label, callback=lambda _, v=value: self._change(self._set_key_battery, v))
+            item.state = int(value == self.settings.get("key_battery"))
+            battery.add(item)
+        menu.add(battery)
+        for title, key in (("Show DPI on the Screen", "dpi_popup"),
+                           ("Look for New Versions Every Day", "check_updates")):
+            item = rumps.MenuItem(title, callback=lambda _, k=key: self._change(self._toggle, k))
+            item.state = int(self.settings.get(key))
+            menu.add(item)
         launch = rumps.MenuItem("Launch at Login", callback=self._toggle_launch)
         launch.state = int(os.path.exists(LAUNCH_AGENT_PATH))
         menu.add(launch)
@@ -296,6 +344,13 @@ class RazerBatteryApp(rumps.App):
 
     def _set_idle(self, minutes):
         self.settings.set("lights_off_idle", minutes)
+
+    def _toggle(self, key):
+        self.settings.set(key, not self.settings.get(key))
+
+    def _set_key_battery(self, value):
+        self.settings.set("key_battery", value)
+        self._in_background(self._update_keyboards)
 
     def _set_display(self, mode):
         self.settings.set("display_mode", mode)
@@ -319,6 +374,109 @@ class RazerBatteryApp(rumps.App):
                 logger.warning("Profile %s: %s", name, e)
                 call_on_main(notify, "Profile not fully applied", name, str(e))
         threading.Thread(target=work, daemon=True).start()
+
+    def _in_background(self, func, *args):
+        """Run device work off the main thread, one job at a time."""
+        def work():
+            try:
+                with self._lights:
+                    func(*args)
+            except razer.RazerError as e:
+                logger.warning("%s", e)
+            except Exception:
+                logger.exception("Background work failed")
+        threading.Thread(target=work, daemon=True).start()
+
+    # --- Profiles for apps ---
+    def _app_changed(self, bundle):
+        self._front = bundle
+        call_later(SWITCH_DELAY, self._use_app_profile, bundle)
+
+    def _use_app_profile(self, bundle):
+        """Follow the app in front, unless the user has already moved on."""
+        if bundle != self._front:
+            return
+        rule = razer_state.app_rules().get(bundle)
+        name = rule["profile"] if rule and rule["profile"] in razer_state.profile_names() else None
+        if name == self._used_profile and (name or not razer_state.is_switched()):
+            return
+        if name != self._used_profile:
+            logger.info("App profile: %s", name or "none")
+        self._used_profile = name
+        self._in_background(self._follow_app)
+
+    def _follow_app(self, devices=None):
+        name = self._used_profile  # the last app wins if several jobs wait
+        devices = razer.scan_razer_devices() if devices is None else devices
+        if name:
+            razer_state.use_app_profile(name, devices)
+        elif razer_state.is_switched():
+            razer_state.end_app_profile(devices)
+        self._update_keyboards(devices)  # the profile may have replaced the battery
+
+    # --- Actions, DPI, battery on the keyboard ---
+    def _listen_for_actions(self):
+        self._actions = actions.load()
+        self._hotkeys.register(self._actions)
+
+    def _run_action(self, slot):
+        action = self._actions.get(slot)
+        if action:
+            actions.run(action, call_later)
+
+    def _show_dpi(self, dpi):
+        if self.settings.get("dpi_popup"):
+            self._popup.show(dpi, call_later)
+
+    def _update_keyboards(self, devices=None):
+        """Show the battery on the F keys, or bring the lights back."""
+        reading, wanted = self._shown(), self.settings.get("key_battery") == "always"
+        if self._asleep or self._idle or not (wanted or self._keyboard_shows):
+            return
+        for device in key_battery.keyboards(razer.scan_razer_devices() if devices is None else devices):
+            pid = device["pid"]
+            if wanted and reading:
+                if key_battery.show(device, reading.level):
+                    self._keyboard_shows.add(pid)
+                else:
+                    self._keyboard_shows.discard(pid)
+            elif pid in self._keyboard_shows:
+                self._keyboard_shows.discard(pid)
+                key_battery.hide(device)
+
+    def _flash_keyboards(self):
+        if not (self._asleep or self._idle):
+            for device in key_battery.keyboards(razer.scan_razer_devices()):
+                key_battery.flash(device)
+
+    # --- New versions ---
+    def _update_item(self):
+        if self._new_version:
+            return rumps.MenuItem(f"Download Version {self._new_version}…", callback=self._open_release)
+        return rumps.MenuItem("Check for a New Version…", callback=lambda _: self._look_for_update(True))
+
+    def _open_release(self, _=None):
+        subprocess.run(["open", updates.PAGE], check=False, timeout=5)
+
+    def _look_for_update(self, asked=False):
+        self._last_update_check = time.time()
+
+        def work():
+            try:
+                version, error = updates.newer_version(), ""
+            except razer.RazerError as e:
+                version, error = None, str(e)
+            call_on_main(self._update_found, version, error, asked)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _update_found(self, version, error, asked):
+        if version and (asked or version != self._new_version):
+            notify("Open Razer", f"Version {version} is available", "Choose Download in the menu.")
+        elif asked:
+            notify("Open Razer", "", error or "You have the newest version.")
+        if not error:
+            self._new_version = version
+        self._build_menu()
 
     def _open_permissions(self, _=None):
         subprocess.run(["open", INPUT_MONITORING_URL], check=False, timeout=5)
@@ -350,6 +508,9 @@ class RazerBatteryApp(rumps.App):
                             if not razer_state.restore_volatile(present[key])}
         if new or not (self._asleep or self._idle):  # asking a dark mouse again and again would keep it awake
             self._sync_lights(devices)
+        self._watcher.watch(devices)
+        if new and (self._used_profile or razer_state.is_switched()):
+            self._in_background(self._follow_app, devices)
         return bool(new)
 
     def _sync_lights(self, devices=None):
@@ -410,6 +571,8 @@ class RazerBatteryApp(rumps.App):
         self._build_menu()
         self._render()
         self._alert()
+        if self.settings.get("key_battery") == "always" or self._keyboard_shows:
+            self._in_background(self._update_keyboards)
 
     def _shown(self):
         """The device in the menu bar: the one that needs charging first."""
@@ -445,6 +608,8 @@ class RazerBatteryApp(rumps.App):
             elif r.key not in self._notified:
                 self._notified.add(r.key)
                 notify("Razer battery low", r.name, f"{r.level}% left. Charge it soon.")
+                if self.settings.get("key_battery") == "low":
+                    self._in_background(self._flash_keyboards)
 
     def _delay(self):
         """Seconds to wait between updates."""
@@ -464,6 +629,12 @@ class RazerBatteryApp(rumps.App):
         changed = self.settings.reload_if_changed()
         if changed or razer_state.profile_names() != self._profiles:  # changed in the settings window
             self._build_menu()
+        if changed:
+            self._in_background(self._update_keyboards)
+        self._listen_for_actions()
+        self._use_app_profile(self._front)  # the rules may have changed
+        if self.settings.get("check_updates") and time.time() - self._last_update_check >= UPDATE_EVERY:
+            self._look_for_update()
 
     def _on_sleep(self):
         """macOS waits for this to return before it sleeps, so it must not hang."""

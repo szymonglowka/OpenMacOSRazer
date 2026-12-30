@@ -5,7 +5,7 @@ import time
 import pytest
 
 pytest.importorskip("PyQt6")
-from PyQt6.QtCore import QEvent, QPoint, QSettings, Qt  # noqa: E402
+from PyQt6.QtCore import QEvent, QModelIndex, QPoint, QSettings, Qt  # noqa: E402
 from PyQt6.QtGui import QKeyEvent  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
@@ -473,3 +473,102 @@ def test_window_follows_the_system_appearance(window, monkeypatch, mouse):
         monkeypatch.setattr(theme, "current", lambda t=expected: t)
         QApplication.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Unknown)
         assert win.styleSheet() == theme.style_sheet(expected)
+
+
+# --- 1.5.0 ---
+
+def test_second_layer(window, mouse):
+    win = window()
+    win.show_tab("buttons")
+    win.buttons_drawing.select(4)
+    win.layer_buttons[onboard.SHIFT].click()
+    assert win.assign.button == 4 | onboard.SHIFT and not win.layer_hint.isVisible()
+    win.assign.kind.setCurrentText("Keyboard shortcut")
+    win.assign._kind_changed()
+    win.assign.shortcut.show_function(onboard.key(onboard.USAGES["A"]))
+    win.assign.btn_save.click()
+    settle(win)
+    assert onboard.describe(onboard.read(mouse, 4 | onboard.SHIFT)) == "A"
+    assert onboard.read(mouse, 4) == onboard.factory(mouse, 4)
+    onboard.assign(mouse, 0x39, onboard.off())  # the button that turns the layer on
+    win._load_buttons()
+    settle(win)
+    assert win.layer_hint.isVisible()
+
+
+def test_mac_action(window, mouse):
+    from open_razer import actions
+    win = window()
+    win.show_tab("buttons")
+    win.buttons_drawing.select(4)
+    win.assign.kind.setCurrentText("On this Mac")
+    win.assign._kind_changed()
+    win.assign.mac.set_app("com.apple.Notes", "Notes")
+    win.assign.btn_save.click()
+    settle(win)
+    assert "Open Notes" in win.assign.now.text() and actions.load()[0]["value"] == "com.apple.Notes"
+    win.assign.btn_reset.click()
+    settle(win)
+    assert actions.load() == {} and onboard.read(mouse, 4) == onboard.factory(mouse, 4)
+
+
+def test_macro_editor_library_and_order(window, keyboard, monkeypatch):
+    win = window()
+    editor = win.assign.macro
+    a = onboard.USAGES["A"]
+    editor.set_steps([("down", a), ("wait", 100), ("up", a)])
+    monkeypatch.setattr(assign.QInputDialog, "getInt", lambda *args: (250, True))
+    editor.list.setCurrentRow(1)
+    editor._edit()
+    assert editor.steps[1] == ("wait", 250)
+    monkeypatch.setattr(assign.QInputDialog, "getText", lambda *args: ("Hello", True))
+    editor._save_to_library()
+    editor.set_steps([])
+    editor._fill_library()
+    editor.library_menu.actions()[0].trigger()
+    assert editor.steps == [("down", a), ("wait", 250), ("up", a)]
+    editor.list.model().moveRow(QModelIndex(), 1, QModelIndex(), 0)
+    assert editor.steps[0] == ("wait", 250)
+
+
+def test_app_profiles_dialog(window, mouse):
+    win = window()
+    dialog = razer_dialogs.AppProfilesDialog(win, {"a": {"name": "A", "profile": "Work"}}, ["Game", "Work"])
+    dialog.add_app("b", "B")
+    dialog.add_app("b", "B")
+    assert dialog.rules() == {"a": {"name": "A", "profile": "Work"}, "b": {"name": "B", "profile": "Game"}}
+    dialog.table.setCurrentCell(0, 0)
+    dialog._remove()
+    assert list(dialog.rules()) == ["b"]
+
+
+def test_backup_through_the_window(window, mouse, tmp_path, monkeypatch):
+    win, path = window(), str(tmp_path / "b.json")
+    onboard.assign(mouse, 4, onboard.key(onboard.USAGES["A"]))
+    monkeypatch.setattr(razer_ui.QFileDialog, "getSaveFileName", lambda *a: (path, ""))
+    monkeypatch.setattr(razer_ui.QFileDialog, "getOpenFileName", lambda *a: (path, ""))
+    monkeypatch.setattr(razer_ui.QMessageBox, "question", lambda *a: razer_ui.QMessageBox.StandardButton.Yes)
+    win._save_backup()
+    settle(win)
+    assert win.status.text() == "Backup saved"
+    onboard.reset(mouse, 4)
+    win._restore_backup()
+    settle(win)
+    assert onboard.describe(onboard.read(mouse, 4)) == "A"
+    with open(path, "w") as f:
+        f.write("no backup")
+    win._restore_backup()
+    assert "not a backup" in win.status.text()
+
+
+def test_window_shows_normal_settings_after_a_game(window, mouse):
+    razer.set_dpi(mouse, 800)
+    razer_state.save_profile("Game", [mouse])
+    razer.set_dpi(mouse, 3200)
+    razer_state.use_app_profile("Game", [mouse])
+    win = window()
+    assert win.dpi_spin.value() == 800
+    razer_state.end_app_profile([mouse])  # the menu bar app does this
+    QTest.qWait(600)
+    settle(win)
+    assert win.dpi_spin.value() == 3200

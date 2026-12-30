@@ -2,6 +2,7 @@
 
 import plistlib
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -19,6 +20,11 @@ def app(monkeypatch, tmp_path):
     notes = []
     monkeypatch.setattr(tray, "notify", lambda *a: notes.append(a))
     monkeypatch.setattr(tray, "_observe_power", lambda *a: [])
+    monkeypatch.setattr(tray, "_observe_apps", lambda *a: [])
+    monkeypatch.setattr(tray, "_front_app", lambda: None)
+    monkeypatch.setattr(tray, "call_later", lambda seconds, func, *args: func(*args))
+    monkeypatch.setattr(tray, "Watcher", lambda changed: SimpleNamespace(watch=lambda devices: None))
+    monkeypatch.setattr(tray.actions, "HotKeys", lambda pressed: SimpleNamespace(register=lambda slots: None))
     monkeypatch.setattr(tray, "LAUNCH_AGENT_PATH", str(tmp_path / "agents" / "agent.plist"))
     monkeypatch.setattr(tray.RazerBatteryApp, "update", lambda self, _=None: True)
     app = tray.RazerBatteryApp()
@@ -279,3 +285,100 @@ def test_restore_is_tried_again_after_a_failure(app, keyboard, monkeypatch):
     monkeypatch.setattr(razer_state, "restore_volatile", lambda d: answers.pop(0))
     assert [app._restore([keyboard]) for _ in range(4)] == [True, False, False, False]
     assert answers == []
+
+
+# --- 1.5.0 ---
+
+def now(app, monkeypatch):
+    """Do background work at once."""
+    monkeypatch.setattr(app, "_in_background", lambda func, *args: func(*args))
+
+
+def test_profile_follows_the_app_in_front(app, monkeypatch, mouse):
+    now(app, monkeypatch)
+    razer.set_dpi(mouse, 800)
+    razer_state.save_profile("Game", [mouse])
+    razer.set_dpi(mouse, 3200)
+    razer_state.set_app_rules({"x.game": {"name": "Game", "profile": "Game"}})
+    app._app_changed("x.game")
+    assert razer.get_dpi(mouse) == (800, 800)
+    app._app_changed("com.apple.finder")
+    assert razer.get_dpi(mouse) == (3200, 3200) and not razer_state.is_switched()
+
+
+def test_quick_look_at_another_app_changes_nothing(app, monkeypatch, mouse):
+    now(app, monkeypatch)
+    used = []
+    monkeypatch.setattr(razer_state, "use_app_profile", lambda *a: used.append(a))
+    razer_state.save_profile("Game", [mouse])
+    razer_state.set_app_rules({"x.game": {"name": "Game", "profile": "Game"}})
+    app._front = "com.apple.finder"
+    app._use_app_profile("x.game")  # the delayed call arrives after the user left
+    assert not used
+
+
+def test_crash_during_a_game_is_repaired(app, monkeypatch, mouse):
+    now(app, monkeypatch)
+    razer.set_dpi(mouse, 800)
+    razer_state.save_profile("Game", [mouse])
+    razer.set_dpi(mouse, 3200)
+    razer_state.use_app_profile("Game", [mouse])
+    app._app_changed("com.apple.finder")  # a new start of the app
+    assert razer.get_dpi(mouse) == (3200, 3200)
+
+
+def test_deleted_profile_is_ignored(app, monkeypatch, mouse):
+    now(app, monkeypatch)
+    razer_state.set_app_rules({"x.game": {"name": "Game", "profile": "Gone"}})
+    app._app_changed("x.game")
+    assert app._used_profile is None
+
+
+def test_battery_on_the_keyboard(app, monkeypatch, bus, keyboard):
+    now(app, monkeypatch)
+    razer_state.remember_effect(keyboard["pid"], "all", {"effect": "static", "color": [0, 0, 9]})
+    app._set_key_battery("always")
+    app._apply([ok(35)])
+    assert app._keyboard_shows == {keyboard["pid"]}
+    app._set_key_battery("off")
+    assert not app._keyboard_shows and razer.get_effect(keyboard, "all")["effect"] == "static"
+
+
+def test_keyboard_flashes_once_when_low(app, monkeypatch):
+    now(app, monkeypatch)
+    flashes = []
+    monkeypatch.setattr(app, "_flash_keyboards", lambda: flashes.append(1))
+    app._apply([ok(15)])
+    assert not flashes  # off by default
+    app._apply([ok(50)])
+    app.settings.set("key_battery", "low")
+    app._apply([ok(15)])
+    app._apply([ok(14)])
+    assert flashes == [1]
+
+
+def test_no_network_unless_asked(app, monkeypatch):
+    asked = []
+    monkeypatch.setattr(app, "_look_for_update", lambda *a: asked.append(1))
+    app.tick(None)
+    assert not asked
+    app.settings.set("check_updates", True)
+    app.tick(None)
+    assert asked
+
+
+def test_new_version_in_the_menu(app):
+    app._update_found("9.9.9", "", False)
+    app._update_found("9.9.9", "", False)
+    assert len(app.notes) == 1 and "Download Version 9.9.9…" in labels(app)
+    app._update_found(None, "GitHub did not answer.", True)
+    assert app.notes[-1][-1] == "GitHub did not answer." and "Download Version 9.9.9…" in labels(app)
+
+
+def test_dpi_popup_can_be_switched_off(app, monkeypatch):
+    shown = []
+    monkeypatch.setattr(app._popup, "show", lambda dpi, later: shown.append(dpi))
+    app._show_dpi(800)
+    app.settings.set("dpi_popup", False)
+    app._show_dpi(1600)
+    assert shown == [800]

@@ -61,13 +61,16 @@ def style_sheet(t: Theme) -> str:
     QPushButton#tab:hover, QPushButton#tab:checked {{ color: {t.text}; }}
     QPushButton#tab:checked {{ border-bottom-color: {t.mark}; }}
     QPushButton#tab:focus {{ color: {t.mark}; }}
+    QToolButton#small {{ padding: 5px 12px; }}
     QToolButton::menu-indicator {{ image: none; }}
 
-    QComboBox, QSpinBox, QLineEdit, QListWidget {{ background: {t.raised}; border: 1px solid transparent;
+    QComboBox, QSpinBox, QLineEdit, QListWidget, QPlainTextEdit {{
+        background: {t.raised}; border: 1px solid transparent;
         border-radius: 8px; padding: 6px 10px; min-height: 18px;
         selection-background-color: {LIME}; selection-color: {INK}; }}
     QComboBox:hover, QSpinBox:hover, QLineEdit:hover {{ border-color: {t.muted}; }}
-    QComboBox:focus, QSpinBox:focus, QLineEdit:focus, QListWidget:focus {{ border: 2px solid {t.mark};
+    QComboBox:focus, QSpinBox:focus, QLineEdit:focus, QListWidget:focus, QPlainTextEdit:focus {{
+        border: 2px solid {t.mark};
         padding: 5px 9px; }}
     QComboBox::drop-down {{ border: none; width: 26px; }}
     QComboBox::down-arrow {{ image: none; }}
