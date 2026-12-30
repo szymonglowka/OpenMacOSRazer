@@ -14,7 +14,7 @@ from open_razer import hardware as razer  # noqa: E402
 from open_razer.ui import dialogs as razer_dialogs  # noqa: E402
 from open_razer import history as razer_history  # noqa: E402
 from open_razer import state as razer_state  # noqa: E402
-from open_razer import onboard  # noqa: E402
+from open_razer import claude_code, login, meetings, onboard, settings  # noqa: E402
 from open_razer.settings import Settings  # noqa: E402
 from open_razer.ui import assign, theme  # noqa: E402
 from open_razer.ui import window as razer_ui  # noqa: E402
@@ -612,3 +612,51 @@ def test_recipe_becomes_a_profile(window, mouse, keyboard, monkeypatch):
     assert razer_state.key_colors(keyboard["pid"])[2, 3] == (0xB8, 0xFF, 0x3D)
     win._choose_recipe("Gallery", [], "No network")
     assert win.status.text() == "No network"
+
+
+# --- App tab ---
+
+def test_app_settings_reach_the_menu_bar_app(window, mouse):
+    win, other = window(), settings.Settings()
+    win.show_tab("app")
+    assert win.alert_combo.currentData() == 20 and not win.login_switch.isChecked()
+    pick(win.poll_every_combo, 60)
+    pick(win.display_combo, "icon_only")
+    pick(win.key_battery_combo, "low")
+    pick(win.alert_combo, 0)
+    win.login_switch.click()
+    win.dpi_switch.click()
+    assert other.reload_if_changed() and other.alert_at() == 0 and login.enabled()
+    assert [other.get(k) for k in ("poll_interval", "display_mode", "key_battery", "dpi_popup")] \
+        == [60, "icon_only", "low", False]
+    win.login_switch.click()
+    assert not login.enabled()
+
+
+def test_connect_claude_in_the_window(window, mouse):
+    win = window()
+    pick(win.claude_combo, "asks")
+    assert "claude_status.sh" in open(claude_code.config_path()).read() and "connected" in win.status.text()
+    pick(win.claude_combo, "off")
+    assert "claude_status.sh" not in open(claude_code.config_path()).read()
+    with open(claude_code.config_path(), "w") as f:
+        f.write("{broken")
+    pick(win.claude_combo, "all")
+    assert win.claude_combo.currentData() == "off" and "Nothing was changed" in win.status.text()
+
+
+@pytest.mark.parametrize("granted", [True, False])
+def test_meetings_need_the_calendar(window, monkeypatch, mouse, granted):
+    monkeypatch.setattr(meetings, "ask", lambda answered: answered(granted))
+    win = window()
+    win.meetings_switch.click()
+    assert win.meetings_switch.isChecked() == win.settings.get("meetings") == granted
+    assert ("System Settings" in win.status.text()) != granted
+
+
+def test_window_shows_what_the_menu_changed(window, mouse):
+    win = window()
+    settings.Settings().set("claude_keys", "asks")
+    login.set_enabled(True)
+    win.changeEvent(QEvent(QEvent.Type.ActivationChange))
+    assert win.claude_combo.currentData() == "asks" and win.login_switch.isChecked()

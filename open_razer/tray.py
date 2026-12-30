@@ -9,7 +9,6 @@ import ctypes
 import ctypes.util
 import logging
 import os
-import plistlib
 import subprocess
 import sys
 import threading
@@ -19,14 +18,16 @@ from logging.handlers import RotatingFileHandler
 
 import rumps
 
-from open_razer import actions, claude_code, meetings, updates
+from open_razer import actions, claude_code, login, meetings, updates
 from open_razer import hardware as razer
 from open_razer import history as razer_history
 from open_razer import state as razer_state
 from open_razer.cli import SHOW_SETTINGS
 from open_razer.dpi_popup import Popup, Watcher
 from open_razer.keyboard_show import MACRO_KEYS, Show, signal_slot
-from open_razer.settings import IDLE_CHOICES, KEY_BATTERY_CHOICES, Settings
+from open_razer.settings import (
+    DISPLAY_CHOICES, IDLE_CHOICES, KEY_BATTERY_CHOICES, POLL_CHOICES, THRESHOLD_CHOICES, Settings,
+)
 
 TICK = 30                    # seconds between checks whether an update is due
 SLEEP_TIMEOUT = 5            # seconds to switch lights off before the Mac sleeps
@@ -39,17 +40,6 @@ REMEMBER_LEVEL = 3600        # seconds to keep showing the level of a sleeping d
 
 INPUT_MONITORING_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent"
 LOG_PATH = os.path.expanduser("~/Library/Logs/razer-battery-tray.log")
-LAUNCH_AGENT_LABEL = "com.forest.razer-battery-tray"
-LAUNCH_AGENT_PATH = os.path.expanduser(f"~/Library/LaunchAgents/{LAUNCH_AGENT_LABEL}.plist")
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-
-POLL_CHOICES = {60: "1 minute", 300: "5 minutes", 600: "10 minutes", 900: "15 minutes"}
-THRESHOLD_CHOICES = {0: "Off", 10: "10%", 15: "15%", 20: "20%"}
-DISPLAY_CHOICES = {
-    "icon_percent": "Icon + percentage",
-    "percent_only": "Percentage only",
-    "icon_only": "Icon only",
-}
 
 logger = logging.getLogger(__name__)
 
@@ -144,33 +134,18 @@ def notify(title, subtitle, message):
 
 
 def _icon_dir():
-    path = os.path.join(ROOT, "resources", "battery_icons")
+    path = os.path.join(login.ROOT, "resources", "battery_icons")
     return path if os.path.isdir(path) else None
-
-
-def _is_bundled() -> bool:
-    return getattr(sys, "frozen", False)  # set by PyInstaller
-
-
-def _app_path() -> str:
-    return os.path.dirname(os.path.dirname(os.path.dirname(sys.executable)))  # x.app/Contents/MacOS/x
-
-
-def _launch_command() -> list:
-    """What to run at login: the app bundle, or this script when run from source."""
-    if _is_bundled():
-        return ["/usr/bin/open", _app_path()]
-    return [sys.executable, os.path.join(ROOT, "razer_battery_tray.py")]
 
 
 def _settings_command() -> list:
     """What to run for the settings window. It is a separate process, because
     Qt and rumps both want to own the application's main loop."""
-    if _is_bundled():
+    if login.is_bundled():
         # Started directly, the window would open behind the active app.
         # -n: second instance; -W: `open` runs as long as the window does
-        return ["/usr/bin/open", "-n", "-W", "-a", _app_path(), "--args", "--settings"]
-    return [sys.executable, os.path.join(ROOT, "main.py")]
+        return ["/usr/bin/open", "-n", "-W", "-a", login.app_path(), "--args", "--settings"]
+    return [sys.executable, os.path.join(login.ROOT, "main.py")]
 
 
 def _bring_to_front():
@@ -179,19 +154,6 @@ def _bring_to_front():
     from Foundation import NSDistributedNotificationCenter
     NSDistributedNotificationCenter.defaultCenter().postNotificationName_object_userInfo_deliverImmediately_(
         SHOW_SETTINGS, None, None, True)
-
-
-def set_launch_at_login(enabled: bool):
-    """Takes effect at the next login. The agent is deliberately not (un)loaded
-    now: loading would start a second copy, unloading would quit this one."""
-    if not enabled:
-        if os.path.exists(LAUNCH_AGENT_PATH):
-            os.remove(LAUNCH_AGENT_PATH)
-        return
-    os.makedirs(os.path.dirname(LAUNCH_AGENT_PATH), exist_ok=True)
-    with open(LAUNCH_AGENT_PATH, "wb") as f:
-        plistlib.dump({"Label": LAUNCH_AGENT_LABEL, "ProgramArguments": _launch_command(),
-                       "RunAtLoad": True}, f)
 
 
 def _observe_power(on_sleep, on_wake) -> list:
@@ -297,10 +259,9 @@ class RazerBatteryApp(rumps.App):
 
     def _settings_menu(self):
         menu = rumps.MenuItem("Settings")
-        threshold = self.settings.get("low_battery_threshold") if self.settings.get("low_battery_notify") else 0
         for title, choices, current, setter in (
                 ("Check Every", POLL_CHOICES, self.settings.get("poll_interval"), self._set_poll),
-                ("Low Battery Alert", THRESHOLD_CHOICES, threshold, self._set_threshold),
+                ("Low Battery Alert", THRESHOLD_CHOICES, self.settings.alert_at(), self._set_threshold),
                 ("Menu Bar Display", DISPLAY_CHOICES, self.settings.get("display_mode"), self._set_display)):
             submenu = rumps.MenuItem(title)
             for value, label in choices.items():
@@ -338,7 +299,8 @@ class RazerBatteryApp(rumps.App):
             item.state = int(self.settings.get(key))
             menu.add(item)
         launch = rumps.MenuItem("Launch at Login", callback=self._toggle_launch)
-        launch.state = int(os.path.exists(LAUNCH_AGENT_PATH))
+        self._at_login = login.enabled()
+        launch.state = int(self._at_login)
         menu.add(launch)
         return menu
 
@@ -351,9 +313,7 @@ class RazerBatteryApp(rumps.App):
         self.settings.set("poll_interval", seconds)
 
     def _set_threshold(self, threshold):
-        self.settings.set("low_battery_notify", threshold > 0)
-        if threshold:
-            self.settings.set("low_battery_threshold", threshold)
+        self.settings.set_alert_at(threshold)
         self._notified.clear()
 
     def _set_idle(self, minutes):
@@ -368,14 +328,10 @@ class RazerBatteryApp(rumps.App):
 
     def _set_claude(self, value):
         try:
-            if value == "off":
-                claude_code.disconnect()
-            else:
-                claude_code.connect()
+            claude_code.choose(self.settings, value)
         except razer.RazerError as e:
             notify("Open Razer", "Claude Code is not connected", str(e))
             return
-        self.settings.set("claude_keys", value)
         self._show.soon()
 
     def _toggle_meetings(self, _=None):
@@ -426,7 +382,7 @@ class RazerBatteryApp(rumps.App):
 
     def _toggle_launch(self, sender):
         try:
-            set_launch_at_login(not sender.state)
+            login.set_enabled(not sender.state)
         except OSError as e:
             logger.error("Could not change launch at login: %s", e)
         self._build_menu()
@@ -588,8 +544,19 @@ class RazerBatteryApp(rumps.App):
             else:
                 razer_state.lights_on(devices)
 
+    def _follow_settings(self):
+        """Use what was changed in the settings window."""
+        alert_at = self.settings.alert_at()
+        if self.settings.reload_if_changed() or login.enabled() != self._at_login:
+            if self.settings.alert_at() != alert_at:
+                self._notified.clear()
+            self._build_menu()
+            self._render()
+            self._show.soon()
+
     @rumps.timer(1)
     def check_idle(self, _):
+        self._follow_settings()
         limit = 60 * self.settings.get("lights_off_idle")
         idle = bool(limit) and self._read_idle() >= limit
         if idle != self._idle:
@@ -692,11 +659,8 @@ class RazerBatteryApp(rumps.App):
             self.update()
         elif self._busy.acquire(blocking=False):
             threading.Thread(target=self._check_connections, daemon=True).start()
-        changed = self.settings.reload_if_changed()
-        if changed or razer_state.profile_names() != self._profiles:  # changed in the settings window
+        if razer_state.profile_names() != self._profiles:  # changed in the settings window
             self._build_menu()
-        if changed:
-            self._show.soon()
         self._look_for_meetings()
         self._listen_for_actions()
         self._use_app_profile(self._front)  # the rules may have changed

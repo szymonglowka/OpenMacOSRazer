@@ -26,6 +26,13 @@ DEFAULTS = {
     "check_updates": False,          # the only setting that makes the app use the network
 }
 
+POLL_CHOICES = {60: "1 minute", 300: "5 minutes", 600: "10 minutes", 900: "15 minutes"}
+THRESHOLD_CHOICES = {0: "Off", 10: "10%", 15: "15%", 20: "20%"}
+DISPLAY_CHOICES = {
+    "icon_percent": "Icon + percentage",
+    "percent_only": "Percentage only",
+    "icon_only": "Icon only",
+}
 IDLE_CHOICES = {0: "Never", 1: "1 minute", 5: "5 minutes", 10: "10 minutes", 30: "30 minutes"}
 
 KEY_BATTERY_CHOICES = {"off": "Off", "low": "Blink red when low", "always": "Always on the F keys"}
@@ -132,6 +139,15 @@ class Settings:
             self.load()  # the menu bar app and the settings window share this file
             self._data[key] = value
             self.save()
+
+    def alert_at(self) -> int:
+        """Battery level that needs an alert, 0 = never."""
+        return self.get("low_battery_threshold") if self.get("low_battery_notify") else 0
+
+    def set_alert_at(self, level):
+        self.set("low_battery_notify", level > 0)
+        if level:
+            self.set("low_battery_threshold", level)
 
     def reload_if_changed(self) -> bool:
         """Pick up changes made by the other app. -> True if there were any"""

@@ -213,3 +213,12 @@ def connect():
 def disconnect():
     """The script stays: sessions that are already open may still call it."""
     _change_config(False)
+
+
+def choose(app_settings, value):
+    """One of CHOICES: connect or disconnect Claude Code, then remember it."""
+    if value == "off":
+        disconnect()
+    else:
+        connect()
+    app_settings.set("claude_keys", value)

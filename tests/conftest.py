@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from open_razer import hardware as razer_common  # noqa: E402
 from open_razer import remap as razer_remap  # noqa: E402
-from open_razer import settings  # noqa: E402
+from open_razer import login, settings  # noqa: E402
 from open_razer.onboard_layouts import ONBOARD  # noqa: E402
 from open_razer.protocol import calculate_crc  # noqa: E402
 
@@ -155,6 +155,8 @@ def keyboard(bus):
 @pytest.fixture(autouse=True)
 def isolated_config(tmp_path, monkeypatch):
     monkeypatch.setattr(settings, "CONFIG_DIR", str(tmp_path))
+    monkeypatch.setattr(login, "PATH", str(tmp_path / "agents" / "agent.plist"))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude config"))
     monkeypatch.setattr(settings, "CONFIG_FILE", str(tmp_path / "settings.json"))
 
 

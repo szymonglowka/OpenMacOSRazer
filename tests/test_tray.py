@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 rumps = pytest.importorskip("rumps")
-from open_razer import tray  # noqa: E402
+from open_razer import login, settings, tray  # noqa: E402
 from open_razer import hardware as razer  # noqa: E402
 from open_razer import state as razer_state  # noqa: E402
 from open_razer.tray import Reading  # noqa: E402
@@ -26,7 +26,7 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setattr(tray, "Watcher", lambda changed: SimpleNamespace(watch=lambda devices: None))
     monkeypatch.setattr(tray.actions, "HotKeys", lambda pressed: SimpleNamespace(register=lambda slots: None))
     monkeypatch.setattr(tray.RazerBatteryApp, "_start_show", lambda self: None)
-    monkeypatch.setattr(tray, "LAUNCH_AGENT_PATH", str(tmp_path / "agents" / "agent.plist"))
+    monkeypatch.setattr(login, "PATH", str(tmp_path / "agents" / "agent.plist"))
     monkeypatch.setattr(tray.RazerBatteryApp, "update", lambda self, _=None: True)
     app = tray.RazerBatteryApp()
     app.notes = notes
@@ -233,12 +233,12 @@ def test_worker_hands_results_to_the_main_thread(app, monkeypatch):
 
 def test_launch_at_login_round_trip(app, monkeypatch, tmp_path):
     monkeypatch.setattr(tray.sys, "executable", "/a & b/<python>")
-    tray.set_launch_at_login(True)
-    with open(tray.LAUNCH_AGENT_PATH, "rb") as f:
+    login.set_enabled(True)
+    with open(login.PATH, "rb") as f:
         agent = plistlib.load(f)
     assert agent["ProgramArguments"][0] == "/a & b/<python>"
-    tray.set_launch_at_login(False)
-    tray.set_launch_at_login(False)
+    login.set_enabled(False)
+    login.set_enabled(False)
     assert list((tmp_path / "agents").iterdir()) == []
 
 
@@ -246,7 +246,7 @@ def test_launch_command_in_app_bundle(monkeypatch):
     executable = "/Applications/Razer Battery.app/Contents/MacOS/Razer Battery"
     monkeypatch.setattr(tray.sys, "frozen", True, raising=False)
     monkeypatch.setattr(tray.sys, "executable", executable)
-    assert tray._launch_command() == ["/usr/bin/open", "/Applications/Razer Battery.app"]
+    assert login.command() == ["/usr/bin/open", "/Applications/Razer Battery.app"]
     assert tray._settings_command()[-4:] == ["-a", "/Applications/Razer Battery.app", "--args", "--settings"]
 
 
@@ -418,3 +418,14 @@ def test_quit_gives_the_keyboard_back(app, keyboard):
     app._show.stop()
     app._show.step(2)
     assert razer.get_effect(keyboard, "all")["effect"] == "spectrum"
+
+
+def test_changes_in_the_window_are_used_at_once(app):
+    app._notified.add(1)
+    settings.Settings().set("dpi_popup", False)
+    app._follow_settings()
+    assert not app.settings.get("dpi_popup") and app._notified  # no second alert because of another setting
+    settings.Settings().set_alert_at(10)
+    login.set_enabled(True)
+    app._follow_settings()
+    assert not app._notified and app._at_login

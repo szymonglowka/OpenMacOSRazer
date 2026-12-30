@@ -14,11 +14,13 @@ from PyQt6.QtWidgets import (
     QPushButton, QSlider, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
 )
 
-from open_razer import VERSION, actions, backup, onboard, recipes
+from open_razer import VERSION, actions, backup, claude_code, login, meetings, onboard, recipes
 from open_razer import hardware as razer
 from open_razer import history as razer_history
 from open_razer import state as razer_state
-from open_razer.settings import IDLE_CHOICES, KEY_BATTERY_CHOICES, Settings
+from open_razer.settings import (
+    DISPLAY_CHOICES, IDLE_CHOICES, KEY_BATTERY_CHOICES, POLL_CHOICES, THRESHOLD_CHOICES, Settings,
+)
 from open_razer.ui import theme
 from open_razer.ui.assign import AssignPanel
 from open_razer.ui.dialogs import AppProfilesDialog, KeyColorsDialog, RecipesDialog, RemapDialog
@@ -55,7 +57,9 @@ def report_url(device, firmware) -> str:
 
 class MainWindow(QMainWindow):
     recipes_loaded = pyqtSignal(str, list, str)  # title, recipes, error
-    TABS = {"buttons": "Buttons", "lighting": "Lighting", "performance": "Performance", "device": "Device"}
+    calendar_answered = pyqtSignal(bool)
+    TABS = {"buttons": "Buttons", "lighting": "Lighting", "performance": "Performance", "device": "Device",
+            "app": "App"}
 
     def __init__(self, store=None):
         super().__init__()
@@ -66,6 +70,7 @@ class MainWindow(QMainWindow):
         self.settings = Settings()
         self.worker = DeviceWorker(self)
         self.recipes_loaded.connect(self._choose_recipe)
+        self.calendar_answered.connect(self._meetings_allowed)
         self._loading = False
         self._generation = 0  # changes sent to the device
         self._reads = 0       # state reads started
@@ -79,15 +84,22 @@ class MainWindow(QMainWindow):
         self.refresh_devices()
 
     def changeEvent(self, event):
-        if event.type() == QEvent.Type.ActivationChange and hasattr(self, "worker") \
-                and self.settings.reload_if_changed():  # in the menu bar app
+        if event.type() == QEvent.Type.ActivationChange and hasattr(self, "login_switch"):
+            self.settings.reload_if_changed()  # in the menu bar app
             self._show_settings()
         super().changeEvent(event)
 
     def _show_settings(self):
         self.idle_combo.setCurrentIndex(max(0, self.idle_combo.findData(self.settings.get("lights_off_idle"))))
         self.sleep_switch.setChecked(self.settings.get("lights_off_on_sleep"))
-        self.key_battery_combo.setCurrentIndex(self.key_battery_combo.findData(self.settings.get("key_battery")))
+        for combo, value in ((self.key_battery_combo, self.settings.get("key_battery")),
+                             (self.claude_combo, self.settings.get("claude_keys")),
+                             (self.poll_every_combo, self.settings.get("poll_interval")),
+                             (self.alert_combo, self.settings.alert_at()),
+                             (self.display_combo, self.settings.get("display_mode"))):
+            combo.setCurrentIndex(combo.findData(value))
+        self.meetings_switch.setChecked(self.settings.get("meetings"))
+        self.login_switch.setChecked(login.enabled())
         self.dpi_switch.setChecked(self.settings.get("dpi_popup"))
         self.update_switch.setChecked(self.settings.get("check_updates"))
 
@@ -126,7 +138,8 @@ class MainWindow(QMainWindow):
         column.addLayout(self._build_tabs())
         self.stack = QStackedWidget()
         column.addWidget(self.stack, 1)
-        for page in (self._build_buttons(), self._build_lighting(), self._build_performance(), self._build_device()):
+        for page in (self._build_buttons(), self._build_lighting(), self._build_performance(), self._build_device(),
+                     self._build_app()):
             self.stack.addWidget(page)
         self.pages.addWidget(main)
 
@@ -363,30 +376,68 @@ class MainWindow(QMainWindow):
         column.addWidget(self.big_battery)
         column.addWidget(self.info)
         column.addWidget(self.chart, 1)
+        column.addStretch()  # keeps the text at the top while there is no chart
         outer.addWidget(frame)
+        return page
 
+    @staticmethod
+    def _choice(choices, chosen):
+        combo = Choice()
+        for value, text in choices.items():
+            combo.addItem(text, value)
+        combo.activated.connect(lambda _: chosen(combo.currentData()))
+        return combo
+
+    def _switch(self, text, key):
+        switch = Switch(text)
+        switch.clicked.connect(lambda on: self._change_setting(key, on))
+        return switch
+
+    def _build_app(self):
+        """Settings that belong to no device, the same as in the menu bar app."""
+        page = QWidget()
+        outer = QVBoxLayout(page)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(20)
         row = QHBoxLayout()
+        row.setSpacing(20)
         frame, column = card(margins=24)
-        column.addWidget(label("On this Mac", "heading"))
+        column.addWidget(label("On the keyboard", "heading"))
         rows = Rows()
-        self.key_battery_combo = Choice()
-        for value, text in KEY_BATTERY_CHOICES.items():
-            self.key_battery_combo.addItem(text, value)
-        self.key_battery_combo.activated.connect(lambda _: self._change_setting(
-            "key_battery", self.key_battery_combo.currentData()))
-        rows.add("Mouse battery on the keyboard", self.key_battery_combo)
-        self.dpi_switch = Switch("Show a new DPI on the screen")
-        self.dpi_switch.clicked.connect(lambda on: self._change_setting("dpi_popup", on))
-        rows.add("Show a new DPI on the screen", self.dpi_switch)
-        self.update_switch = Switch("Look for new versions every day")
-        self.update_switch.setToolTip("Asks GitHub once a day. Otherwise the app never uses the network.")
-        self.update_switch.clicked.connect(lambda on: self._change_setting("check_updates", on))
-        rows.add("Look for new versions every day", self.update_switch)
+        self.claude_combo = self._choice(claude_code.CHOICES, self._change_claude)
+        rows.add("Claude Code", self.claude_combo)
+        self.key_battery_combo = self._choice(KEY_BATTERY_CHOICES, lambda v: self._change_setting("key_battery", v))
+        rows.add("Mouse battery", self.key_battery_combo)
+        self.meetings_switch = Switch("Count down to meetings")
+        self.meetings_switch.clicked.connect(self._change_meetings)
+        rows.add("Count down to meetings", self.meetings_switch)
         column.addWidget(rows)
-        column.addWidget(label("“Always on the F keys” needs a static color or your own key colors.", "muted",
-                               wrap=True))
+        column.addWidget(label("For keyboards with a light for each key. When Claude asks for permission, the keyboard "
+                               "blinks red. On a BlackWidow V4 Pro, M1 says yes and M2 says no.", "muted", wrap=True))
         column.addStretch()
         row.addWidget(frame, 1)
+
+        frame, column = card(margins=24)
+        column.addWidget(label("Menu bar and alerts", "heading"))
+        rows = Rows()
+        self.display_combo = self._choice(DISPLAY_CHOICES, lambda v: self._change_setting("display_mode", v))
+        rows.add("Menu bar shows", self.display_combo)
+        self.poll_every_combo = self._choice(POLL_CHOICES, lambda v: self._change_setting("poll_interval", v))
+        rows.add("Check the battery every", self.poll_every_combo)
+        self.alert_combo = self._choice(THRESHOLD_CHOICES, self._change_alert)
+        rows.add("Low battery alert", self.alert_combo)
+        self.dpi_switch = self._switch("Show a new DPI on the screen", "dpi_popup")
+        rows.add("Show a new DPI on the screen", self.dpi_switch)
+        self.login_switch = Switch("Start when you log in")
+        self.login_switch.clicked.connect(self._change_login)
+        rows.add("Start when you log in", self.login_switch)
+        self.update_switch = self._switch("Look for new versions every day", "check_updates")
+        self.update_switch.setToolTip("Asks GitHub once a day.")
+        rows.add("Look for new versions every day", self.update_switch)
+        column.addWidget(rows)
+        column.addStretch()
+        row.addWidget(frame, 1)
+        outer.addLayout(row)
 
         frame, column = card(margins=24)
         column.addWidget(label("Backup", "heading"))
@@ -400,9 +451,7 @@ class MainWindow(QMainWindow):
         buttons.addWidget(self.btn_restore)
         buttons.addStretch()
         column.addLayout(buttons)
-        column.addStretch()
-        row.addWidget(frame, 1)
-        outer.addLayout(row)
+        outer.addWidget(frame)
         outer.addStretch()
         return page
 
@@ -472,7 +521,7 @@ class MainWindow(QMainWindow):
         stored = onboard.layout(device) is not None
         remap = spec["type"] in ("keyboard", "keypad") and not stored
         available = {"buttons": stored or remap, "lighting": bool(zones), "performance": bool(dpi or poll),
-                     "device": True}
+                     "device": True, "app": True}
         for name, visible in available.items():
             self.tabs[name].setVisible(visible)
         if any([stored, remap, zones, dpi, poll, razer.has_battery(device)]):
@@ -580,7 +629,43 @@ class MainWindow(QMainWindow):
 
     def _change_setting(self, key, value):
         self.settings.set(key, value)
-        self._set_status("Saved. The menu bar app uses it within 30 seconds.")
+        self._set_status("Saved. The menu bar app uses it right away.")
+
+    def _change_alert(self, level):
+        self.settings.set_alert_at(level)
+        self._set_status("Saved. The menu bar app uses it right away.")
+
+    def _change_claude(self, value):
+        try:
+            claude_code.choose(self.settings, value)
+        except razer.RazerError as e:
+            self._show_settings()
+            self._set_status(str(e), True)
+            return
+        self._set_status("Claude Code is disconnected." if value == "off" else
+                         "Claude Code is connected. Sessions that are already open may need a restart.")
+
+    def _change_meetings(self, on):
+        if on:
+            meetings.ask(self.calendar_answered.emit)  # macOS may ask the user first
+        else:
+            self._change_setting("meetings", False)
+
+    def _meetings_allowed(self, granted):
+        if granted:
+            self._change_setting("meetings", True)
+        else:
+            self._set_status("No access to your calendars. Allow it in System Settings > Privacy & Security.", True)
+        self._show_settings()
+
+    def _change_login(self, on):
+        try:
+            login.set_enabled(on)
+        except OSError as e:
+            self._show_settings()
+            self._set_status(f"This cannot be changed: {e.strerror}", True)
+            return
+        self._set_status("Saved.")
 
     def _load_state(self, message=""):
         """Fill the controls with what the device reports, then show `message`."""

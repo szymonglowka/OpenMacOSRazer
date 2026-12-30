@@ -114,7 +114,8 @@ A sleeping mouse keeps its last known level for an hour.
 **Time left.** After the battery has dropped by at least 3% over 2 hours or more, the menu also shows roughly how long it
 will last. The settings window shows a chart of the last two weeks. The history stays on your Mac.
 
-**What you can change.** Everything is in the app's menu, under **Settings**:
+**What you can change.** Everything is in the app's menu, under **Settings**, and in the settings window, in the **App**
+tab. The two settings for turning lights off are in the **Lighting** tab there:
 
 | Setting | Default | Options |
 |---|---|---|
@@ -210,7 +211,8 @@ calendar. macOS asks for access to your calendars; the app uses only the start t
 
 ### Claude Code
 
-Choose **Settings > Claude Code on the Keyboard** in the menu bar app. It works with the Claude desktop app and in a
+Choose **Settings > Claude Code on the Keyboard** in the menu bar app, or **Claude Code** in the **App** tab of the
+settings window. It works with the Claude desktop app and in a
 terminal:
 
 | Keyboard | Meaning |
@@ -231,7 +233,7 @@ Any script can light a key and let it open a web page by writing a small file. S
 
 ### Backup
 
-In the **Device** tab, **Save backup…** puts your settings, profiles, colors, macros and the buttons of the connected
+In the **App** tab, **Save backup…** puts your settings, profiles, colors, macros and the buttons of the connected
 devices in one file. **Restore…** brings them back, also on another Mac.
 
 Per-key colors and macOS key remapping are lost when a keyboard is unplugged or the Mac restarts. The menu bar app applies

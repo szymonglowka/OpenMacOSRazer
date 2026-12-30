@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.5.1
+
+- The settings window has an **App** tab with everything from the menu bar app: Claude Code, meetings, alerts, start at
+  login and more. The backup moved there too.
+- The menu bar app uses changes from the settings window at once instead of after up to 30 seconds.
+
 ## 1.5.0
 
 ### Added
