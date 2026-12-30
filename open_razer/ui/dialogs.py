@@ -50,7 +50,7 @@ class KeyGrid(QWidget):
     def paintEvent(self, _):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        colors, font = theme.current(self), painter.font()
+        colors, font = theme.current(), painter.font()
         font.setPointSize(9)
         painter.setFont(font)
         for row in range(self.rows):

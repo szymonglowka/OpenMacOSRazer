@@ -30,7 +30,7 @@ def test_invalid_values_are_dropped_one_by_one():
 def test_round_trip_leaves_no_temp_files(tmp_path):
     Settings().set("poll_interval", 600)
     assert Settings().get("poll_interval") == 600
-    assert [p.name for p in tmp_path.iterdir()] == ["settings.json"]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["settings.json", "settings.json.lock"]
 
 
 @pytest.mark.parametrize("key,value,error", [

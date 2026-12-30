@@ -90,7 +90,7 @@ class Drawing(QWidget):
         steps = {Qt.Key.Key_Right: 1, Qt.Key.Key_Down: 1, Qt.Key.Key_Left: -1, Qt.Key.Key_Up: -1}
         order = list(self._areas)
         if self.interactive and order and event.key() in steps:
-            at = order.index(self.current) if self.current in order else -1
+            at = order.index(self.current) if self.current in order else min(0, -steps[event.key()])
             self.select(order[(at + steps[event.key()]) % len(order)])
         else:
             super().keyPressEvent(event)
@@ -107,7 +107,7 @@ class MouseDrawing(Drawing):
         self.setMinimumSize(300, 340)
 
     def paintEvent(self, _):
-        t, painter = theme.current(self), QPainter(self)
+        t, painter = theme.current(), QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         captions = bool(self.functions)
         scale = min(self.height() / 372, self.width() / (588 if captions else 260), 1.35)
@@ -179,7 +179,7 @@ class KeyboardDrawing(Drawing):
         self.setMinimumSize(320, 150)
 
     def paintEvent(self, _):
-        t, painter = theme.current(self), QPainter(self)
+        t, painter = theme.current(), QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         left, top = min(k[2] for k in self.keys) - 0.5, min(k[3] for k in self.keys) - 0.5
         right, bottom = max(k[2] + k[4] for k in self.keys) + 0.5, max(k[3] + k[5] for k in self.keys) + 0.5
@@ -219,7 +219,7 @@ class PlainDrawing(Drawing):
         self.setMinimumSize(240, 200)
 
     def paintEvent(self, _):
-        t, painter = theme.current(self), QPainter(self)
+        t, painter = theme.current(), QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         size = min(self.width(), self.height()) * 0.55
         painter.setPen(QPen(self.glow() or QColor(t.device_edge), 5))

@@ -29,12 +29,16 @@ class DeviceWorker(QObject):
     def __init__(self, parent):
         super().__init__(parent)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="device-worker")
+        self._stopping = False
         self._done.connect(self._deliver)
 
-    def submit(self, func, callback):
-        self._executor.submit(self._run, func, callback)
+    def submit(self, func, callback, read=False):
+        """`read` marks work that is pointless once the window closes."""
+        self._executor.submit(self._run, func, callback, read)
 
-    def _run(self, func, callback):
+    def _run(self, func, callback, read):
+        if read and self._stopping:
+            return
         try:
             result, error = func(), None
         except razer.RazerError as e:
@@ -45,13 +49,15 @@ class DeviceWorker(QObject):
         self._done.emit(callback, result, error)
 
     def _deliver(self, callback, result, error):
-        callback(result, error)
+        if not self._stopping:  # the window is closed, nobody looks at the answer
+            callback(result, error)
 
     def wait(self):
         self._executor.submit(lambda: None).result()
 
     def stop(self):
         """Finish what the user already asked for, then stop."""
+        self._stopping = True
         self._executor.shutdown(wait=True)
 
 
@@ -84,7 +90,7 @@ class Choice(QComboBox):
         super().paintEvent(event)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor(theme.current(self).muted), 1.6))
+        painter.setPen(QPen(QColor(theme.current().muted), 1.6))
         x, y = self.width() - 16, self.height() / 2
         painter.drawPolyline(QPointF(x - 4, y - 2), QPointF(x, y + 2), QPointF(x + 4, y - 2))
 
@@ -105,7 +111,7 @@ class Switch(QAbstractButton):
         return QSize(40, 24)
 
     def paintEvent(self, _):
-        t, painter = theme.current(self), QPainter(self)
+        t, painter = theme.current(), QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(QPen(QColor(t.mark if self.hasFocus() else t.muted), 1.5))
         painter.setBrush(QColor(theme.LIME if self.isChecked() else t.raised))
@@ -248,7 +254,7 @@ class BatteryChart(QWidget):
     def paintEvent(self, _):
         if len(self.points) < 2:
             return
-        t, painter = theme.current(self), QPainter(self)
+        t, painter = theme.current(), QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         area = QRectF(42, 8, self.width() - 48, self.height() - 32)
         start, end = self.points[0][0], self.points[-1][0]

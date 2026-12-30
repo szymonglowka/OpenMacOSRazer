@@ -20,7 +20,7 @@ def app(monkeypatch, tmp_path):
     monkeypatch.setattr(tray, "notify", lambda *a: notes.append(a))
     monkeypatch.setattr(tray, "_observe_power", lambda *a: [])
     monkeypatch.setattr(tray, "LAUNCH_AGENT_PATH", str(tmp_path / "agents" / "agent.plist"))
-    monkeypatch.setattr(tray.RazerBatteryApp, "update", lambda self, _=None: None)
+    monkeypatch.setattr(tray.RazerBatteryApp, "update", lambda self, _=None: True)
     app = tray.RazerBatteryApp()
     app.notes = notes
     return app
@@ -201,7 +201,7 @@ def test_idle_time_comes_from_macos():
 
 def test_reconnected_device_gets_its_settings_back_once(app, monkeypatch, keyboard):
     restored = []
-    monkeypatch.setattr(razer_state, "restore_volatile", lambda d: restored.append(d["name"]))
+    monkeypatch.setattr(razer_state, "restore_volatile", lambda d: not restored.append(d["name"]))
     assert app._restore([keyboard]) and not app._restore([keyboard])
     app._restore([])
     app._restore([keyboard])
@@ -272,3 +272,10 @@ def test_settings_argument_starts_the_settings_window(monkeypatch):
     with pytest.raises(SystemExit) as result:
         tray.main()
     assert result.value.code == ["--list"]
+
+
+def test_restore_is_tried_again_after_a_failure(app, keyboard, monkeypatch):
+    answers = [False, False, True]
+    monkeypatch.setattr(razer_state, "restore_volatile", lambda d: answers.pop(0))
+    assert [app._restore([keyboard]) for _ in range(4)] == [True, False, False, False]
+    assert answers == []

@@ -153,3 +153,39 @@ def test_time_left(points, hours):
 def test_time_left_in_words():
     assert [history.describe(s) for s in (None, 60, 5 * HOUR, 72 * HOUR)] == [
         "", "about 1 hour left", "about 5 hours left", "about 3 days left"]
+
+
+def _write(text):
+    os.makedirs(settings.CONFIG_DIR, exist_ok=True)
+    with open(state._path(), "w") as f:
+        f.write(text)
+
+
+@pytest.mark.parametrize("text", ['{"profiles": {"Game": {}},}', "[" * 100000])
+def test_damaged_file_is_kept(text):
+    _write(text)
+    assert state.profile_names() == []
+    state.remember_effect(1, "all", {"effect": "none"})
+    assert state.saved_effect(1, "all") == {"effect": "none"}
+    with open(state._path() + ".bad") as f:
+        assert f.read() == text
+
+
+def test_unreadable_file_is_not_overwritten(monkeypatch):
+    _write("{}")
+    monkeypatch.setattr(state, "_read", lambda: (_ for _ in ()).throw(PermissionError("no")))
+    with pytest.raises(razer.RazerError):
+        state.remember_effect(1, "all", {})
+
+
+def test_wrong_types_in_the_file(mouse):
+    pid = f"{mouse['pid']:04X}"
+    _write(json.dumps({"dimmed": {pid: [1]}, "effects": {pid: {"scroll": {"effect": "static", "color": "red"}}},
+                       "profiles": {"A": {pid: {"zones": [1]}}, "B": 3}}))
+    assert state.saved_effect(mouse["pid"], "scroll") == {"effect": "static"}
+    state.lights_on([mouse])
+    state.apply_profile("A", [mouse])
+    state.apply_profile("B", [mouse])
+    _write(json.dumps({"dimmed": {pid: {"scroll": "x"}}}))
+    state.lights_on([mouse])
+    assert razer.get_brightness(mouse, "scroll") == 100

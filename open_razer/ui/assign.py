@@ -16,6 +16,7 @@ MODIFIER_KEYS = {Qt.Key.Key_Control: "Left Command (Win)", Qt.Key.Key_Meta: "Lef
                  Qt.Key.Key_Shift: "Left Shift", Qt.Key.Key_Alt: "Left Option (Alt)"}
 MODIFIER_FLAGS = {Qt.KeyboardModifier.ControlModifier: "⌘", Qt.KeyboardModifier.MetaModifier: "⌃",
                   Qt.KeyboardModifier.ShiftModifier: "⇧", Qt.KeyboardModifier.AltModifier: "⌥"}
+COMMAND = {onboard.USAGES["Left Command (Win)"], onboard.USAGES["Right Command (Win)"]}
 DEFAULT_PAUSE = 20  # milliseconds between steps when real pauses are not kept
 RUN_MODES = {"Once per press": onboard.MACRO_TIMES, "While held down": onboard.MACRO_HOLD,
              "On and off with each press": onboard.MACRO_TOGGLE}
@@ -81,9 +82,11 @@ class ShortcutEditor(QWidget):
             row.addWidget(button)
         layout.addLayout(row)
         self.key = Choice("Key")
+        self.key.addItem("No key, or only ⌃⌥⇧⌘", 0)
         for name, usage in onboard.USAGES.items():
             self.key.addItem(name, usage)
         layout.addWidget(self.key)
+        layout.addStretch()
 
     def _captured(self, event):
         if event.key() in MODIFIER_KEYS:
@@ -95,16 +98,19 @@ class ShortcutEditor(QWidget):
         self.listen.setChecked(False)
 
     def show_function(self, function):
-        bits, usage = function[2], function[3]
+        """Show a shortcut, or nothing if `function` is not one that can be edited here."""
+        bits, index = function[2], self.key.findData(function[3])
+        if function[0] != onboard.KEY or index < 0:
+            bits, index = 0, 0
         for sign, bit in onboard.MODIFIERS.items():
             self.modifiers[sign].setChecked(bool(bits & (bit | bit << 4)))
-        index = self.key.findData(usage)
-        if index >= 0:
-            self.key.setCurrentIndex(index)
+        self.key.setCurrentIndex(index)
 
     def function(self):
+        """The chosen shortcut, or None if nothing is chosen."""
         bits = sum(onboard.MODIFIERS[sign] for sign, button in self.modifiers.items() if button.isChecked())
-        return onboard.key(self.key.currentData(), bits)
+        usage = self.key.currentData()
+        return onboard.key(usage, bits) if usage or bits else None
 
 
 class ActionEditor(QWidget):
@@ -192,6 +198,9 @@ class MacroEditor(QWidget):
         if action == "down" and usage in held:  # macOS did not report the release
             self.steps += [("up", usage), ("wait", DEFAULT_PAUSE)]
         self.steps.append((action, usage))
+        if action == "down" and held & COMMAND and usage < 0xE0:  # 0xE0 and up are modifiers
+            # macOS never reports the release of a key pressed together with Command
+            self.steps += [("wait", DEFAULT_PAUSE), ("up", usage)]
         self._last = now
         self._show()
 
@@ -201,6 +210,11 @@ class MacroEditor(QWidget):
             del self.steps[row]
             self._show()
             self.list.setCurrentRow(min(row, len(self.steps) - 1))
+
+    def show_stored(self, steps):
+        """Show steps read from the device, unless the user has already started a new macro."""
+        if not self.steps and not self.record.isChecked():
+            self.set_steps(steps)
 
     def set_steps(self, steps):
         self.steps = list(steps)
@@ -302,7 +316,9 @@ class AssignPanel(QWidget):
                   **dict.fromkeys(onboard.MACROS, "Macro")}.get(function[0], "Keyboard shortcut")
         self.kind.setCurrentIndex(max(0, self.kind.findText(wanted)))
         self._kind_changed()
+        self.shortcut.show_function(function)
         if self.macro:
+            self.macro.record.setChecked(False)
             self.macro.set_steps([])
         if function[0] in onboard.MACROS and self.macro:
             self.want_macro.emit(button, function)
@@ -324,6 +340,9 @@ class AssignPanel(QWidget):
                            f"{name}: macro saved", [button])
         else:
             function = editor.function()
+            if function is None:
+                self.now.setText("Choose a key or press a shortcut first.")
+                return
             self.save.emit(lambda device: onboard.assign(device, button, function),
                            f"{name}: {onboard.describe(function)}", [button])
 

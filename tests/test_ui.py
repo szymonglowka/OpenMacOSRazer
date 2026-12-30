@@ -375,3 +375,101 @@ def test_every_known_device_can_be_shown(window, bus):
         win.refresh_devices()
         settle(win)
         assert win.get_selected_device()["pid"] == pid
+
+
+# --- Found in the 1.4.0 audit ---
+
+def test_brightness_set_by_the_user_wins_over_the_idle_restore(window, bus, mouse):
+    razer_state.lights_off([mouse])
+    win = window()
+    win.brightness.setValue(80)
+    win._apply_brightness()
+    settle(win)
+    razer_state.lights_on([mouse])
+    assert razer.get_brightness(mouse, "scroll") == 80
+
+
+def test_a_modifier_key_is_not_turned_into_the_previous_shortcut(window, keyboard):
+    win = window()
+    win.buttons_drawing.select(0x1F)  # A
+    win.buttons_drawing.select(0x2C)  # left Shift
+    assert win.assign.shortcut.function() == onboard.key(0, onboard.MODIFIERS["⇧"])
+    win.buttons_drawing.select(0xA0)  # M1 does nothing that a shortcut could describe
+    win.assign.btn_save.click()
+    settle(win)
+    assert "Choose a key" in win.assign.now.text()
+    assert onboard.read(keyboard, 0xA0) == onboard.factory(keyboard, 0xA0)
+
+
+def test_a_key_pressed_with_command_is_released_at_once(window, keyboard):
+    win = window()
+    win.buttons_drawing.select(0xA0)
+    macro = win.assign.macro
+    macro.record.setChecked(True)
+    press(macro.record, Qt.Key.Key_Control, 55, release=False)
+    press(macro.record, Qt.Key.Key_V, 9, Qt.KeyboardModifier.ControlModifier, release=False)
+    QApplication.sendEvent(macro.record, QKeyEvent(QEvent.Type.KeyRelease, Qt.Key.Key_Control,
+                                                   Qt.KeyboardModifier.NoModifier, 0, 55, 0))
+    macro.record.setChecked(False)
+    command, v = onboard.USAGES["Left Command (Win)"], onboard.USAGES["V"]
+    assert [s for s in macro.steps if s[0] != "wait"] == [("down", command), ("down", v), ("up", v), ("up", command)]
+
+
+def test_stored_macro_does_not_replace_a_new_recording(window, keyboard):
+    a, b = onboard.USAGES["A"], onboard.USAGES["B"]
+    onboard.assign_macro(keyboard, 0xA0, [("down", a), ("up", a)])
+    win = window()
+    win.buttons_drawing.select(0xA0)  # starts loading the stored steps
+    win.assign.macro.record.setChecked(True)
+    press(win.assign.macro.record, Qt.Key.Key_B, 11)
+    settle(win)
+    assert [s for s in win.assign.macro.steps if s[0] != "wait"] == [("down", b), ("up", b)]
+
+
+def test_change_during_the_first_read_keeps_the_rest(window, mouse):
+    win = window()
+    win._load_state()
+    win.brightness.setValue(60)
+    win._flush()
+    settle(win)
+    assert win.battery.text() == "Battery 35%" and win.brightness.value() == 60
+
+
+def test_change_right_before_refresh_is_applied(window, mouse):
+    win = window()
+    win.dpi_spin.setValue(1600)
+    win.refresh_devices()
+    settle(win)
+    assert razer.get_dpi(mouse) == (1600, 1600) and win.dpi_spin.value() == 1600
+
+
+def test_unplugging_during_a_read(window, bus, mouse):
+    win = window()
+    win._load_state()
+    win._apply_profile("missing")
+    bus.entries.clear()
+    win.refresh_devices()
+    settle(win)
+    assert win.pages.currentIndex() == 0 and win.battery.text() == ""
+
+
+def test_left_arrow_starts_at_the_last_button(window, mouse):
+    win = window()
+    win.buttons_drawing.grab()
+    QTest.keyClick(win.buttons_drawing, Qt.Key.Key_Left)
+    assert win.buttons_drawing.current == list(win.buttons_drawing._areas)[-1]
+
+
+def test_settings_changed_in_the_menu_appear_in_the_window(window, mouse):
+    win = window()
+    Settings().set("lights_off_idle", 30)
+    QApplication.sendEvent(win, QEvent(QEvent.Type.ActivationChange))
+    assert win.idle_combo.currentData() == 30
+
+
+def test_window_follows_the_system_appearance(window, monkeypatch, mouse):
+    win = window()
+    for expected in (theme.DARK, theme.LIGHT):
+        monkeypatch.setattr(theme, "current", lambda t=expected: t)
+        QApplication.styleHints().colorSchemeChanged.emit(Qt.ColorScheme.Unknown)
+        assert win.styleSheet() == theme.style_sheet(expected)

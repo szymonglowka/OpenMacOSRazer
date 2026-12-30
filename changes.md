@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0
+
+### Added
+- Button functions stored in the device, for the Basilisk V3 X HyperSpeed and the BlackWidow V4 Pro: shortcuts, media keys,
+  mouse actions, DPI steps, or off. They work without the app and on other computers.
+- Macros on the BlackWidow V4 Pro, with a recorder: once, several times, while held, or on and off.
+- Lights turn off when you do not use the Mac, after 10 minutes by default. Choose the time in the menu or the window.
+
+### Changed
+- New settings window: a picture of the device with clickable buttons, tabs, and light and dark appearance.
+- New logo and app icon. The menu bar icons are now readable on dark menu bars.
+- The code moved into the `open_razer` package. The start commands are the same.
+- Release builds install only dependencies with known checksums.
+
 ## 1.3.0
 
 ### Added

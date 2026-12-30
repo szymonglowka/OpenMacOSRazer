@@ -1,11 +1,14 @@
 <div align="center">
 
-<img src="resources/AppIcon.iconset/icon_128x128@2x.png" width="112" alt="">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="resources/logo/logo-dark.svg">
+  <img src="resources/logo/logo-light.svg" width="420" alt="Open Razer">
+</picture>
 
 # Open Razer macOS
 
 **Your Razer gear on a Mac, without Razer Synapse.**<br>
-Battery level in the menu bar, plus lighting, DPI, profiles and key remapping in one small window.
+Battery level in the menu bar, plus buttons, macros, lighting, DPI and profiles in one window.
 
 [![License: GPLv3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 [![CI](https://github.com/szymonglowka/OpenMacOSRazer/actions/workflows/ci.yml/badge.svg)](https://github.com/szymonglowka/OpenMacOSRazer/actions/workflows/ci.yml)
@@ -13,9 +16,12 @@ Battery level in the menu bar, plus lighting, DPI, profiles and key remapping in
 ![Python 3.10+](https://img.shields.io/badge/python-3.10+-3776AB.svg)
 ![Devices: 284](https://img.shields.io/badge/devices-284-44D62C.svg)
 
-[Get started](#get-started) · [Battery app](#battery-in-the-menu-bar) · [Device settings](#lighting-and-device-settings) · [Supported devices](#supported-devices) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
+[Get started](#get-started) · [Battery app](#battery-in-the-menu-bar) · [Device settings](#device-settings) · [Supported devices](#supported-devices) · [Troubleshooting](#troubleshooting) · [Contributing](#contributing)
 
-<img src="docs/settings-window.png" width="460" alt="Settings window of a Basilisk V3 X HyperSpeed with sample battery history, lighting, DPI steps and polling rate">
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/mouse-buttons-dark.png">
+  <img src="docs/mouse-buttons-light.png" width="860" alt="Settings window: a drawing of a Basilisk V3 X HyperSpeed with the function of each button, and a panel that changes the selected button">
+</picture>
 
 </div>
 
@@ -35,8 +41,8 @@ For Macs with Apple silicon (M1 or newer), no Python needed:
 After an update, macOS asks for this permission again. If the app is already on the list but cannot open your device,
 remove it from the list with **−** and add it again.
 
-The app lives in the menu bar. Click its icon and choose **Lighting and Device Settings…** to change colors, DPI and
-polling rate. To start it with your Mac, choose **Settings > Launch at Login**.
+The app lives in the menu bar. Click its icon and choose **Lighting and Device Settings…** to change buttons,
+colors and DPI. To start it with your Mac, choose **Settings > Launch at Login**.
 
 ### Run from source
 
@@ -55,7 +61,7 @@ Then start what you need:
 | Command | What it does |
 |---|---|
 | `python3 razer_battery_tray.py` | Battery level in the menu bar |
-| `python3 main.py` | Lighting, DPI and polling rate |
+| `python3 main.py` | Buttons, lighting, DPI and polling rate |
 | `python3 main.py --list` | Lists connected Razer devices |
 
 If macOS asks, allow **Input Monitoring** for your terminal in **System Settings > Privacy & Security**.
@@ -115,23 +121,56 @@ will last. The settings window shows a chart of the last two weeks. The history 
 | Check every | 5 minutes | 1, 5, 10 or 15 minutes |
 | Low battery alert | 20% | Off, 10%, 15% or 20% |
 | Menu bar display | Icon + percentage | Icon + percentage, percentage only, icon only |
+| Turn lights off when idle | 10 minutes | Never, 1, 5, 10 or 30 minutes |
 | Turn lights off during sleep | Off | On, off |
 | Launch at login | Off | On, off |
 
-## Lighting and device settings
+## Device settings
 
-Choose **Lighting and Device Settings…** in the menu bar app, or run `python3 main.py`. The window shows only what your device supports. Changes apply at once.
+Choose **Lighting and Device Settings…** in the menu bar app, or run `python3 main.py`. The window shows only what your
+device supports.
+
+### Buttons and macros
+
+Click a button in the picture, choose what it does, and click **Save**:
+
+- a key or shortcut, such as ⌘C
+- a media key, a mouse action, a DPI step, or nothing at all
+- a macro: click **Record**, press the keys, and choose whether it runs once, several times, while held, or on and off
+
+The functions are stored in the device, as Razer Synapse does it. They work without this app and on other computers.
+**Default** gives one button its factory function back, **Reset all buttons…** does it for all of them.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/keyboard-macro-dark.png">
+  <img src="docs/keyboard-macro-light.png" width="860" alt="Settings window: a BlackWidow V4 Pro with the M1 key selected and a recorded macro">
+</picture>
+
+| | Buttons in the device | Macros |
+|---|:---:|:---:|
+| Basilisk V3 X HyperSpeed | Yes | No, the mouse has no memory for them |
+| BlackWidow V4 Pro | Yes, including M1–M5, side buttons and dial | Yes |
+| Other keyboards | Remapping by macOS, for example Caps Lock to Escape | No |
+| Other mice | Not yet | No |
+
+The left mouse button and the Fn key cannot be changed, so the device always stays usable. Want your model here? See
+[how button functions work](docs/BUTTONS.md).
+
+### Lighting
 
 - **Effects:** static, breathing (one color, two colors or random), spectrum, wave, reactive, or off
 - **Brightness** for each lighting zone
 - **Per-key colors** on 98 keyboards and laptops: pick a color and paint over the keys
-- **DPI**, the steps that the DPI buttons switch between, and **polling rate**
-- **Key remapping**, for example Caps Lock to Escape. macOS does the remapping, only for that keyboard
-- **Profiles:** save the settings of all connected devices under a name, then switch from the window or the menu bar
-- **Battery level** and firmware version
+- **Lights off when you are away**, after 10 minutes by default. They come back when you move the mouse or press a key
 
-Per-key colors and key remapping are lost when a keyboard is unplugged or the Mac restarts. The menu bar app applies them
-again within about 30 seconds, so keep it running. Profiles do not include key remapping.
+### Performance and profiles
+
+- **DPI**, the steps that the DPI button switches between, and **polling rate**
+- **Profiles:** save the lighting, DPI and polling rate of all connected devices under a name, then switch from the window
+  or the menu bar. Button functions are not part of a profile, because writing them often would wear out the device memory
+
+Per-key colors and macOS key remapping are lost when a keyboard is unplugged or the Mac restarts. The menu bar app applies
+them again within about 30 seconds and also turns the lights off, so keep it running.
 
 ## Supported devices
 
@@ -174,16 +213,18 @@ Run `python3 main.py --debug` and open an issue with the output. Logs are in `~/
 
 ```mermaid
 flowchart LR
-    A["Battery app<br>(rumps)"] --> C["razer_common<br>device access"]
+    A["Battery app<br>(rumps)"] --> C["hardware.py<br>device access"]
     B["Settings window<br>(PyQt6)"] --> C
-    C --> D["razer_protocol<br>90-byte reports"]
-    C --> E["razer_devices<br>284 definitions"]
+    C --> D["protocol.py<br>90-byte reports"]
+    C --> E["devices.py<br>284 definitions"]
+    B --> H["onboard.py<br>buttons and macros"] --> C
     C --> F["hidapi"] --> G["Razer device"]
 ```
 
 The apps talk to the device over USB with 90-byte HID feature reports. Every answer must carry a success status and a
 correct checksum, or it is ignored. Devices are opened in shared mode, so other software can use them at the same time.
-The apps do not use the network and do not read your keystrokes.
+The apps do not use the network and never read what you type in other apps. The macro recorder only sees keys pressed in its own
+window while it is recording.
 
 Device definitions are generated from OpenRazer, so new devices can be added by running one script:
 
@@ -194,7 +235,7 @@ python3 scripts/sync_openrazer.py path/to/openrazer
 ## Roadmap
 
 - Notarized app that opens without a warning
-- Mouse button mapping and macros ([design](docs/MACROS.md))
+- Button functions for more models
 
 The full list, with audit results, is in [docs/AUDIT.md](docs/AUDIT.md). Past changes are in [changes.md](changes.md).
 
@@ -216,6 +257,10 @@ ruff check .
 
 Built on the shoulders of the **[OpenRazer](https://github.com/openrazer/openrazer)** project. Huge thanks for their
 extensive reverse engineering and the hardware definitions that power device support in this app.
+
+The button and macro commands were worked out with the help of
+**[razerqdhid](https://github.com/geezmolycos/razerqdhid)** and
+**[Razer-BSK-V3-X-HS-on-Mac](https://github.com/AaronKhoolb/Razer-BSK-V3-X-HS-on-Mac)**, both under the MIT license.
 
 ## License
 

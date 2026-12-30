@@ -6,6 +6,7 @@ import platform
 from urllib.parse import urlencode
 
 from PyQt6.QtCore import QEvent, QSettings, Qt, QTimer
+from PyQt6.QtGui import QGuiApplication
 from PyQt6.QtWidgets import (
     QButtonGroup, QHBoxLayout, QInputDialog, QLabel, QLineEdit, QMainWindow, QMenu, QMessageBox, QPushButton,
     QSlider, QSpinBox, QStackedWidget, QToolButton, QVBoxLayout, QWidget,
@@ -62,23 +63,29 @@ class MainWindow(QMainWindow):
         self.settings = Settings()
         self.worker = DeviceWorker(self)
         self._loading = False
-        self._generation = 0
+        self._generation = 0  # changes sent to the device
+        self._reads = 0       # state reads started
         self.functions = {}  # button -> function, for devices that store them
         self._build()
+        self._show_settings()
         self._restyle()
+        QGuiApplication.styleHints().colorSchemeChanged.connect(self._restyle)
         self.brightness_timer = self._debounce(self._apply_brightness)
         self.dpi_timer = self._debounce(self._apply_dpi, 500)
         self.refresh_devices()
 
     def changeEvent(self, event):
-        if event.type() == QEvent.Type.ApplicationPaletteChange and hasattr(self, "worker"):
-            self._restyle()
+        if event.type() == QEvent.Type.ActivationChange and hasattr(self, "worker") \
+                and self.settings.reload_if_changed():  # in the menu bar app
+            self._show_settings()
         super().changeEvent(event)
 
+    def _show_settings(self):
+        self.idle_combo.setCurrentIndex(max(0, self.idle_combo.findData(self.settings.get("lights_off_idle"))))
+        self.sleep_switch.setChecked(self.settings.get("lights_off_on_sleep"))
+
     def _restyle(self):
-        sheet = theme.style_sheet(theme.current(self))
-        if sheet != self.styleSheet():
-            self.setStyleSheet(sheet)
+        self.setStyleSheet(theme.style_sheet(theme.current()))
 
     def _debounce(self, slot, delay=150):
         timer = QTimer(self)
@@ -249,12 +256,10 @@ class MainWindow(QMainWindow):
         self.idle_combo = Choice()
         for minutes, text in IDLE_CHOICES.items():
             self.idle_combo.addItem(text, minutes)
-        self.idle_combo.setCurrentIndex(max(0, self.idle_combo.findData(self.settings.get("lights_off_idle"))))
         self.idle_combo.activated.connect(lambda _: self._change_setting(
             "lights_off_idle", self.idle_combo.currentData()))
         automatic.add("When you are away for", self.idle_combo)
         self.sleep_switch = Switch("While the Mac sleeps")
-        self.sleep_switch.setChecked(self.settings.get("lights_off_on_sleep"))
         self.sleep_switch.clicked.connect(lambda on: self._change_setting("lights_off_on_sleep", on))
         automatic.add("While the Mac sleeps", self.sleep_switch)
         side.addWidget(automatic)
@@ -352,7 +357,7 @@ class MainWindow(QMainWindow):
     def _show_empty(self):
         unknown = razer.scan_unknown_devices()
         if unknown:
-            found = "<br>".join(f"{name} (1532:{pid:04X})" for pid, name in unknown)
+            found = "<br>".join(f"{html.escape(name)} (1532:{pid:04X})" for pid, name in unknown)
             text = (f"<b>This Razer device is not supported yet</b><br>{found}<br><br>"
                     f'<a href="{ISSUES_URL}">Open an issue</a> with the line above.')
         else:
@@ -360,6 +365,8 @@ class MainWindow(QMainWindow):
         self.empty.setText(text)
         self.battery.clear()
         self.status.clear()
+        self._reads += 1  # an answer still on its way belongs to a device that is gone
+        self._flush()
         self.pages.setCurrentIndex(0)
 
     def get_selected_device(self):
@@ -367,11 +374,10 @@ class MainWindow(QMainWindow):
         return self.device_combo.itemData(index) if index >= 0 else None
 
     def _show_device(self):
+        self._flush()
         device = self.get_selected_device()
         spec = device["spec"]
         self.store.setValue("last_pid", device["pid"])
-        self.brightness_timer.stop()
-        self.dpi_timer.stop()
         zones = spec.get("zones", {})
         self.zone_combo.clear()
         for zone in zones:
@@ -450,14 +456,14 @@ class MainWindow(QMainWindow):
                 return
             self.functions.update(functions)
             self.buttons_drawing.set_functions(device, self.functions)
-            if self.assign.button in functions:
+            if functions.get(self.assign.button, self.assign.current) != self.assign.current:
                 self._select_button(self.assign.button)
             if later:
                 self._load_buttons(later, message)
             elif message:
                 self._set_status(message)
 
-        self.worker.submit(lambda: {button: onboard.read(device, button) for button in now}, loaded)
+        self.worker.submit(lambda: {button: onboard.read(device, button) for button in now}, loaded, read=True)
 
     def _select_button(self, button):
         if button in self.functions:
@@ -480,11 +486,11 @@ class MainWindow(QMainWindow):
 
         def loaded(steps, error):
             if device is self.get_selected_device() and self.assign.button == button:
-                self.assign.macro.set_steps(steps or [])
+                self.assign.macro.show_stored(steps or [])
                 if error:
                     self._set_status(error, True)
 
-        self.worker.submit(lambda: onboard.read_macro(device, function), loaded)
+        self.worker.submit(lambda: onboard.read_macro(device, function), loaded, read=True)
 
     def _change_setting(self, key, value):
         self.settings.set(key, value)
@@ -492,7 +498,11 @@ class MainWindow(QMainWindow):
 
     def _load_state(self, message=""):
         """Fill the controls with what the device reports, then show `message`."""
-        device, zone = self.get_selected_device(), self.zone_combo.currentData()
+        device = self.get_selected_device()
+        if device is None:  # unplugged in the meantime
+            return
+        self._flush()
+        zone = self.zone_combo.currentData()
         effects = device["spec"].get("zones", {}).get(zone, {})
         self.effect_combo.clear()
         for effect, text in EFFECT_LABELS.items():
@@ -503,16 +513,25 @@ class MainWindow(QMainWindow):
         self._restore_effect(razer_state.saved_effect(device["pid"], zone))
         self._show_info(device, {})
         self._set_status("Reading settings…")
-        self._generation += 1
-        generation = self._generation
+        self._reads += 1
+        number = self._reads
 
-        def loaded(state, error):
-            if generation == self._generation:  # the user may have moved on
+        def read():
+            generation = self._generation
+
+            def loaded(state, error):
+                if number != self._reads:  # the user moved on
+                    return
+                if not error and (generation != self._generation or self._pending()):
+                    read()  # changed in the meantime, the answer is already old
+                    return
                 self._state_loaded(device, state, error)
                 if message and not error:
                     self._set_status(message)
 
-        self.worker.submit(lambda: razer.read_state(device, zone), loaded)
+            self.worker.submit(lambda: razer.read_state(device, zone), loaded, read=True)
+
+        read()
 
     def _state_loaded(self, device, state, error):
         if error:
@@ -679,12 +698,13 @@ class MainWindow(QMainWindow):
     def _brightness_changed(self, value):
         self.brightness_label.setText(f"{value}%")
         if not self._loading:
+            self._brightness_target = self.get_selected_device(), self.zone_combo.currentData(), value
             self.brightness_timer.start()
 
     def _apply_brightness(self):
-        device, zone, value = self.get_selected_device(), self.zone_combo.currentData(), self.brightness.value()
+        device, zone, value = self._brightness_target
         if device:
-            self._apply(lambda: razer.set_brightness(device, zone, value), f"Brightness set to {value}%")
+            self._apply(lambda: razer_state.set_brightness(device, zone, value), f"Brightness set to {value}%")
 
     def _show_dpi(self, value):
         self.dpi_spin.setValue(value)
@@ -695,10 +715,11 @@ class MainWindow(QMainWindow):
             self._loading = True  # the slider must not send the rounded value back
             self.dpi_slider.setValue(value // 100)
             self._loading = False
+            self._dpi_target = self.get_selected_device(), value
             self.dpi_timer.start()
 
     def _apply_dpi(self):
-        device, value = self.get_selected_device(), self.dpi_spin.value()
+        device, value = self._dpi_target
         if device:
             self._apply(lambda: razer.set_dpi(device, value), f"DPI set to {value}")
 
@@ -746,15 +767,22 @@ class MainWindow(QMainWindow):
         self._generation += 1  # a state read still in flight would undo the change on screen
         self.worker.submit(func, lambda _, error: self._set_status(error or message, bool(error)))
 
+    def _pending(self):
+        waiting = (self.brightness_timer, self._apply_brightness), (self.dpi_timer, self._apply_dpi)
+        return [(timer, apply) for timer, apply in waiting if timer.isActive()]
+
+    def _flush(self):
+        """Send changes that still wait for the user to stop moving a control."""
+        for timer, apply in self._pending():
+            timer.stop()
+            apply()
+
     def _set_status(self, text, error=False):
         self.status.setText(text)
         self.status.setObjectName("error" if error else "ok")
         self.status.style().polish(self.status)
 
     def closeEvent(self, event):
-        for timer, apply in ((self.brightness_timer, self._apply_brightness), (self.dpi_timer, self._apply_dpi)):
-            if timer.isActive():  # closed right after a change: still apply it
-                timer.stop()
-                apply()
+        self._flush()
         self.worker.stop()
         super().closeEvent(event)

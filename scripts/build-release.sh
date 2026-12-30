@@ -16,7 +16,7 @@ VENV="build/venv"
 
 rm -rf build dist
 "$PYTHON" -m venv "$VENV"
-"$VENV/bin/pip" install --quiet -r requirements-dev.txt
+"$VENV/bin/pip" install --quiet --require-hashes -r requirements.lock
 "$VENV/bin/pyinstaller" --log-level WARN --noconfirm razer-battery.spec   # also signs the app ad hoc
 rm -rf "dist/Razer Battery"               # intermediate folder
 

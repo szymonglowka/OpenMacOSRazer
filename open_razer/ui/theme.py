@@ -2,6 +2,9 @@
 
 from dataclasses import dataclass
 
+from PyQt6.QtCore import Qt
+from PyQt6.QtGui import QGuiApplication
+
 LIME, INK = "#B8FF3D", "#0B0B0B"  # text on lime is always ink
 
 
@@ -25,9 +28,9 @@ LIGHT = Theme(page="#F2F2F0", card="#FFFFFF", raised="#E7E6E1", line="#D5D4CD", 
               mark="#4C7A00", danger="#B3261E", device="#E3E2DC", device_edge="#A9A8A0")
 
 
-def current(widget) -> Theme:
+def current() -> Theme:
     """The theme that fits the system appearance."""
-    return DARK if widget.palette().window().color().lightness() < 128 else LIGHT
+    return DARK if QGuiApplication.styleHints().colorScheme() == Qt.ColorScheme.Dark else LIGHT
 
 
 def style_sheet(t: Theme) -> str:

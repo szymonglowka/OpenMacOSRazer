@@ -206,7 +206,8 @@ class RazerBatteryApp(rumps.App):
         self._busy = threading.Lock()
         self._icons = _icon_dir()
         self._settings_process = None
-        self._restored = set()       # connected devices that already got their volatile settings
+        self._known = set()       # connected devices
+        self._unrestored = set()  # those that still need their key colors or mapping back
         self._asleep = False         # the Mac or its screens sleep
         self._idle = False           # nobody has touched the Mac for a while
         self._lights = threading.Lock()
@@ -333,19 +334,20 @@ class RazerBatteryApp(rumps.App):
 
     # --- Updating ---
     def update(self, _=None):
-        """Start a background update unless one is already running."""
+        """Start a background update unless one is already running. -> True if started"""
         if not self._busy.acquire(blocking=False):
-            return
+            return False
         self.last_attempt = time.time()
         threading.Thread(target=self._collect, daemon=True).start()
+        return True
 
     def _restore(self, devices) -> bool:
         """Give newly connected devices their settings back. -> True if there were any"""
         present = {(d["pid"], d["interfaces"][0]["path"]): d for d in devices if d["interfaces"]}
-        new = present.keys() - self._restored
-        self._restored = set(present)
-        for key in new:
-            razer_state.restore_volatile(present[key])
+        new = present.keys() - self._known
+        self._known = set(present)
+        self._unrestored = {key for key in new | (self._unrestored & present.keys())
+                            if not razer_state.restore_volatile(present[key])}
         if new or not (self._asleep or self._idle):  # asking a dark mouse again and again would keep it awake
             self._sync_lights(devices)
         return bool(new)
@@ -474,8 +476,12 @@ class RazerBatteryApp(rumps.App):
 
     def _on_wake(self):
         self._asleep = self._idle = False  # check_idle() decides again
-        self._restored.clear()
-        timer = threading.Timer(WAKE_DELAY, self.update)
+        self._known.clear()
+        self._update_soon()
+
+    def _update_soon(self):
+        """Update after a moment, and again if another update is still running then."""
+        timer = threading.Timer(WAKE_DELAY, lambda: self.update() or self._update_soon())
         timer.daemon = True
         timer.start()
 

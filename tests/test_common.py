@@ -210,3 +210,15 @@ def test_process_exits_cleanly(busy):
     result = subprocess.run([sys.executable, "-c", code], cwd=Path(razer.__file__).parent.parent,
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0, result.stderr
+
+
+def test_state_after_a_recovered_connection_error(bus, mouse):
+    bus.open_errors = [OSError("open failed")]
+    assert razer.read_state(mouse, "scroll")["battery"] == 35
+
+
+def test_silent_device_is_given_up_after_two_questions(bus, mouse):
+    bus.statuses = [0x04] * 1000
+    with pytest.raises(razer.RazerError, match="did not answer"):
+        razer.read_state(mouse, "scroll")
+    assert len({report[6:8] for _, report in bus.sent}) == 2

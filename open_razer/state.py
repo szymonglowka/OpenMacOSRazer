@@ -6,7 +6,6 @@ JSON file, so every change re-reads the file under a lock.
 """
 
 import contextlib
-import fcntl
 import json
 import logging
 import os
@@ -29,27 +28,42 @@ def _id(pid):
     return f"{pid:04X}"
 
 
-def load() -> dict:
-    data = {}
+def _dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _read() -> dict:
+    """The stored data with every level that the code relies on checked."""
     try:
         with open(_path()) as f:
-            data = json.load(f)
+            data = _dict(json.load(f))
     except FileNotFoundError:
-        pass
+        data = {}
+    except RecursionError:
+        raise ValueError("nested too deeply") from None
+    return {s: {key: _dict(entry) for key, entry in _dict(data.get(s)).items()} for s in SECTIONS}
+
+
+def load() -> dict:
+    try:
+        return _read()
     except (OSError, ValueError) as e:
         logger.warning("Cannot read %s: %s", _path(), e)
-    if not isinstance(data, dict):
-        data = {}
-    return {s: data[s] if isinstance(data.get(s), dict) else {} for s in SECTIONS}
+        return {s: {} for s in SECTIONS}
 
 
 @contextlib.contextmanager
 def _change():
     """Yield the stored data for modification, then save it atomically."""
-    os.makedirs(settings.CONFIG_DIR, exist_ok=True)
-    with open(_path() + ".lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)
-        data = load()
+    with settings.locked(_path()):
+        try:
+            data = _read()
+        except ValueError:  # keep the damaged file: it may hold profiles worth repairing
+            logger.warning("%s is damaged, starting a new one", _path())
+            os.replace(_path(), _path() + ".bad")
+            data = load()
+        except OSError as e:
+            raise razer.RazerError(f"Cannot read {_path()}: {e}") from e
         yield data
         fd, temp = tempfile.mkstemp(dir=settings.CONFIG_DIR, suffix=".tmp")
         with os.fdopen(fd, "w") as f:
@@ -59,10 +73,14 @@ def _change():
 
 # --- Effects and key colors ---------------------------------------------------
 
+def _is_color(value):
+    return isinstance(value, (list, tuple)) and len(value) == 3 and all(
+        type(part) is int and 0 <= part <= 255 for part in value)
+
+
 def saved_effect(pid, zone) -> dict:
-    zones = load()["effects"].get(_id(pid))
-    state = zones.get(zone) if isinstance(zones, dict) else None
-    return state if isinstance(state, dict) else {}
+    state = _dict(load()["effects"].get(_id(pid), {}).get(zone))
+    return {key: value for key, value in state.items() if key not in ("color", "color2") or _is_color(value)}
 
 
 def remember_effect(pid, zone, state):
@@ -119,7 +137,7 @@ def capture(device) -> dict:
     for zone in spec.get("zones", {}):
         effect = razer.get_effect(device, zone) or saved_effect(pid, zone)
         saved = {"effect": effect} if effect else {}
-        brightness = razer.get_brightness(device, zone)
+        brightness = load()["dimmed"].get(_id(pid), {}).get(zone) or razer.get_brightness(device, zone)
         if brightness is not None:
             saved["brightness"] = brightness
         if effect.get("effect") == "custom":
@@ -148,10 +166,11 @@ def apply(device, state):
 
     if "keys" in state:
         attempt(remember_key_colors, pid, _unpack_colors(state["keys"]))
-    for zone, saved in state.get("zones", {}).items():
+    for zone, saved in _dict(state.get("zones")).items():
+        saved = _dict(saved)
         if "brightness" in saved:
-            attempt(razer.set_brightness, device, zone, saved["brightness"])
-        effect = dict(saved.get("effect") or {})
+            attempt(set_brightness, device, zone, saved["brightness"])
+        effect = dict(_dict(saved.get("effect")))
         if effect.get("effect") == "custom":
             attempt(razer.set_key_colors, device, key_colors(pid))
         elif effect:
@@ -177,8 +196,7 @@ def save_profile(name, devices):
     connected keep what the profile already had for them."""
     states = {_id(d["pid"]): capture(d) for d in devices}
     with _change() as data:
-        old = data["profiles"].get(name)
-        data["profiles"][name] = {**(old if isinstance(old, dict) else {}), **states}
+        data["profiles"][name] = {**data["profiles"].get(name, {}), **states}
 
 
 def delete_profile(name):
@@ -189,7 +207,7 @@ def delete_profile(name):
 def apply_profile(name, devices):
     profile, errors = load()["profiles"].get(name, {}), []
     for device in devices:
-        state = profile.get(_id(device["pid"])) if isinstance(profile, dict) else None
+        state = profile.get(_id(device["pid"]))
         if isinstance(state, dict):
             try:
                 apply(device, state)
@@ -200,6 +218,20 @@ def apply_profile(name, devices):
 
 
 # --- Sleep and reconnecting ------------------------------------------------------
+
+def _forget_dimmed(pid, zone):
+    with _change() as data:
+        data["dimmed"].get(_id(pid), {}).pop(zone, None)
+        if not data["dimmed"].get(_id(pid)):
+            data["dimmed"].pop(_id(pid), None)
+
+
+def set_brightness(device, zone, percent):
+    """Set the brightness the user wants; lights_on() must not undo it later."""
+    razer.set_brightness(device, zone, percent)
+    if load()["dimmed"].get(_id(device["pid"]), {}).get(zone) is not None:
+        _forget_dimmed(device["pid"], zone)
+
 
 def lights_off(devices):
     """Turn lighting off and remember the brightness. Safe to call again and again."""
@@ -221,19 +253,18 @@ def lights_on(devices):
     for device in devices:
         pid = _id(device["pid"])
         for zone, level in list(load()["dimmed"].get(pid, {}).items()):
+            if type(level) is not int:
+                level = 100  # damaged entry
             try:
                 razer.set_brightness(device, zone, level)
             except razer.RazerError as e:
                 logger.info("Lights of %s are still off: %s", device["name"], e)
                 continue
-            with _change() as data:
-                data["dimmed"].get(pid, {}).pop(zone, None)
-                if not data["dimmed"].get(pid):
-                    data["dimmed"].pop(pid, None)
+            _forget_dimmed(device["pid"], zone)
 
 
-def restore_volatile(device):
-    """Apply again what is lost when a device is reconnected or the Mac restarts."""
+def restore_volatile(device) -> bool:
+    """Apply again what is lost when a device is reconnected or the Mac restarts. -> False to try again"""
     pid = device["pid"]
     try:
         if saved_effect(pid, "all").get("effect") == "custom" and "frame" in device["spec"]:
@@ -241,5 +272,7 @@ def restore_volatile(device):
         mapping = key_mapping(pid)
         if mapping:
             razer_remap.apply(pid, mapping)
+        return True
     except razer.RazerError as e:
         logger.warning("Could not restore %s: %s", device["name"], e)
+        return False

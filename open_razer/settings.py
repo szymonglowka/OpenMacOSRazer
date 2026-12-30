@@ -1,5 +1,7 @@
 """Persistent settings for Razer Battery Tray."""
 
+import contextlib
+import fcntl
 import json
 import logging
 import os
@@ -46,6 +48,15 @@ def _check(key, value):
         raise ValueError(f"Setting '{key}' must be between {low} and {high}")
 
 
+@contextlib.contextmanager
+def locked(path):
+    """Keep the other app from changing `path` at the same time."""
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    with open(path + ".lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
 class Settings:
     def __init__(self):
         self._data = dict(DEFAULTS)
@@ -72,7 +83,7 @@ class Settings:
                 logger.debug("Settings loaded from %s", CONFIG_FILE)
             else:
                 logger.warning("Settings file has invalid structure, using defaults")
-        except (json.JSONDecodeError, ValueError) as e:
+        except (ValueError, RecursionError) as e:
             logger.warning("Corrupt settings file (%s), using defaults", e)
         except Exception as e:
             logger.error("Error loading settings: %s", e)
@@ -104,9 +115,10 @@ class Settings:
         if key not in SETTING_TYPES:
             raise ValueError(f"Unknown setting key: {key!r}")
         _check(key, value)
-        self.load()  # the menu bar app and the settings window share this file
-        self._data[key] = value
-        self.save()
+        with locked(CONFIG_FILE):
+            self.load()  # the menu bar app and the settings window share this file
+            self._data[key] = value
+            self.save()
 
     def reload_if_changed(self) -> bool:
         """Pick up changes made by the other app. -> True if there were any"""

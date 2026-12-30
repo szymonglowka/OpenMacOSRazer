@@ -37,20 +37,14 @@ VERIFIED_PIDS = {
     0x028D,  # BlackWidow V4 Pro: maintainer
 }
 
-RAZER_STATUS_NEW = protocol.STATUS_NEW
-RAZER_STATUS_BUSY = protocol.STATUS_BUSY
-RAZER_STATUS_SUCCESS = protocol.STATUS_SUCCESS
-RAZER_STATUS_FAILURE = protocol.STATUS_FAILURE
-RAZER_STATUS_TIMEOUT = protocol.STATUS_TIMEOUT
-RAZER_STATUS_NOT_SUPPORTED = protocol.STATUS_NOT_SUPPORTED
 
 STATUS_NAMES = {
-    RAZER_STATUS_NEW: "no answer",
-    RAZER_STATUS_BUSY: "busy",
-    RAZER_STATUS_SUCCESS: "success",
-    RAZER_STATUS_FAILURE: "failure",
-    RAZER_STATUS_TIMEOUT: "timeout",
-    RAZER_STATUS_NOT_SUPPORTED: "not supported",
+    protocol.STATUS_NEW: "no answer",
+    protocol.STATUS_BUSY: "busy",
+    protocol.STATUS_SUCCESS: "success",
+    protocol.STATUS_FAILURE: "failure",
+    protocol.STATUS_TIMEOUT: "timeout",
+    protocol.STATUS_NOT_SUPPORTED: "not supported",
 }
 
 SEND_ATTEMPTS = 3
@@ -268,7 +262,7 @@ def validate_response(response, command_desc: str = "", request: bytes = None) -
         logger.debug("[%s] Response belongs to another command", command_desc)
         return False
     status = response[_STATUS]
-    if status != RAZER_STATUS_SUCCESS:
+    if status != protocol.STATUS_SUCCESS:
         logger.debug("[%s] Device returned status 0x%02X (%s)", command_desc, status,
                      STATUS_NAMES.get(status, "unknown"))
         return False
@@ -290,17 +284,17 @@ def _exchange(dev, report, command_desc):
             time.sleep(POLL_DELAY)
             response = dev.get_feature_report(0x00, REPORT_LEN + 1)
             if validate_response(response, command_desc, report):
-                return response, RAZER_STATUS_SUCCESS
+                return response, protocol.STATUS_SUCCESS
             if not response or len(response) <= _CRC:
                 continue
             if (response[_CLASS], response[_COMMAND]) != (report[6], report[7]):
                 continue
             status = response[_STATUS]
-            if status not in (RAZER_STATUS_NEW, RAZER_STATUS_BUSY):
+            if status not in (protocol.STATUS_NEW, protocol.STATUS_BUSY):
                 break
-        if status == RAZER_STATUS_BUSY and is_write:
+        if status == protocol.STATUS_BUSY and is_write:
             return response, status  # accepted; the device is still applying it
-        if status == RAZER_STATUS_NOT_SUPPORTED:
+        if status == protocol.STATUS_NOT_SUPPORTED:
             break
     return None, status
 
@@ -335,6 +329,7 @@ def send_reports(device: dict, reports: list, command_desc: str = "", silent: bo
                 response, status = _exchange(dev, report, command_desc)
                 if response is None:
                     break
+            errors, open_failed = [], 0  # the second attempt worked
             break
         except Exception as e:
             response = None
@@ -351,17 +346,11 @@ def send_reports(device: dict, reports: list, command_desc: str = "", silent: bo
         device["preferred_interface_path"] = iface["path"]
     device.update({
         "_diag_last_ok": response is not None,
-        "_diag_last_command": command_desc,
         "_diag_last_status": status,
-        "_diag_last_attempted_interfaces": [iface.get("interface_number", -1)] if iface else [],
         "_diag_last_io_errors": errors[-5:],
         "_diag_last_open_failed_count": open_failed,
     })
     return response
-
-
-def send_and_receive_report(selected_device: dict, report: bytes, command_desc: str = ""):
-    return send_reports(selected_device, [report], command_desc)
 
 
 def failure_reason(device: dict) -> str:
@@ -371,13 +360,13 @@ def failure_reason(device: dict) -> str:
                 "Input Monitoring, then restart it.")
     if device.get("_diag_last_io_errors"):
         return "The connection was interrupted. Reconnect the device and refresh the list."
-    if device.get("_diag_last_status") == RAZER_STATUS_NOT_SUPPORTED:
+    if device.get("_diag_last_status") == protocol.STATUS_NOT_SUPPORTED:
         return "The device does not support this setting."
     return "The device did not answer. If it is wireless, move it to wake it up and try again."
 
 
 def query(device, report, desc):
-    response = send_and_receive_report(device, report, desc)
+    response = send_reports(device, [report], desc)
     return None if response is None else response[_ARGS:_CRC]
 
 
@@ -493,22 +482,23 @@ def read_state(device: dict, zone: str) -> dict:
     Values the device does not have, or does not answer for, are None.
     Raises RazerError if the device cannot be reached at all.
     """
-    firmware = get_firmware_version(device)
-    if device.get("_diag_last_io_errors"):  # every further read would fail the same way
+    state, unanswered = {}, 0
+    for key, read in (("firmware", get_firmware_version), ("dpi", get_dpi), ("stages", get_dpi_stages),
+                      ("poll_rate", get_poll_rate), ("brightness", lambda d: get_brightness(d, zone)),
+                      ("effect", lambda d: get_effect(d, zone)),
+                      ("battery", lambda d: get_battery_level(d) if has_battery(d) else None)):
+        device.pop("_diag_last_ok", None)
+        state[key] = read(device)
+        unanswered += device.get("_diag_last_ok") is False
+        nothing = all(value in (None, -1) for value in state.values())
+        # a device that ignored two questions will ignore the rest, and each takes seconds
+        if nothing and (device.get("_diag_last_io_errors") or unanswered == 2):
+            raise RazerError(failure_reason(device))
+    if nothing and unanswered:
         raise RazerError(failure_reason(device))
-    battery = get_battery_level(device) if has_battery(device) else -1
-    state = {
-        "firmware": firmware,
-        "battery": battery if battery >= 0 else None,
-        "charging": battery >= 0 and get_charging_status(device),
-        "dpi": get_dpi(device),
-        "stages": get_dpi_stages(device),
-        "poll_rate": get_poll_rate(device),
-        "brightness": get_brightness(device, zone),
-        "effect": get_effect(device, zone),
-    }
-    if "_diag_last_ok" in device and all(v in (None, False) for v in state.values()):
-        raise RazerError(failure_reason(device))
+    if state["battery"] == -1:
+        state["battery"] = None
+    state["charging"] = state["battery"] is not None and get_charging_status(device)
     return state
 
 
